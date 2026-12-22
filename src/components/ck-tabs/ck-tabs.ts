@@ -51,6 +51,10 @@ export class CKTabs extends HTMLElement {
   private currentActiveIndex: number = 0;
   private styleSheet?: CSSStyleSheet;
 
+  static get observedAttributes(): string[] {
+    return ['label', 'aria-label', 'aria-labelledby'];
+  }
+
   constructor() {
     super();
     this.shadow = this.attachShadow({ mode: 'open' });
@@ -59,6 +63,16 @@ export class CKTabs extends HTMLElement {
   connectedCallback() {
     this.render();
     this.setupEventListeners();
+  }
+
+  attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void {
+    if (oldValue === newValue) {
+      return;
+    }
+
+    if (name === 'label' || name === 'aria-label' || name === 'aria-labelledby') {
+      this.syncTablistLabel();
+    }
   }
 
   /**
@@ -305,14 +319,70 @@ export class CKTabs extends HTMLElement {
 
     this.shadow.innerHTML = `
       ${styleElement}
-      <div class="tab-headings">${headingsHtml}</div>
+      <div class="tab-headings" role="tablist">${headingsHtml}</div>
       ${panelsHtml}
     `;
+
+    this.syncTablistLabel();
 
     // Assign slot names to tabs
     tabs.forEach((tab, index) => {
       tab.setAttribute('slot', `tab-${index}`);
     });
+  }
+
+  /**
+   * Resolves the accessible name for the shadow tablist container from host attributes
+   */
+  private resolveTablistLabel(): string | null {
+    const labelledBy = this.getAttribute('aria-labelledby');
+    if (labelledBy) {
+      const rootNode = this.getRootNode();
+      const lookupRoot =
+        rootNode && typeof (rootNode as Document | ShadowRoot).getElementById === 'function'
+          ? (rootNode as Document | ShadowRoot)
+          : this.ownerDocument;
+
+      const resolvedParts = labelledBy
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((id) => lookupRoot?.getElementById(id)?.textContent?.trim() || '')
+        .filter(Boolean);
+
+      if (resolvedParts.length > 0) {
+        return resolvedParts.join(' ');
+      }
+    }
+
+    const ariaLabel = this.getAttribute('aria-label')?.trim();
+    if (ariaLabel) {
+      return ariaLabel;
+    }
+
+    const hostLabel = this.getAttribute('label')?.trim();
+    if (hostLabel) {
+      return hostLabel;
+    }
+
+    return null;
+  }
+
+  /**
+   * Synchronizes aria-label on the shadow tablist element without rebuilding shadow DOM
+   */
+  private syncTablistLabel(): void {
+    const tablist = this.shadow.querySelector('.tab-headings');
+    if (!tablist) {
+      return;
+    }
+
+    const label = this.resolveTablistLabel();
+    if (label) {
+      tablist.setAttribute('aria-label', label);
+    } else {
+      tablist.removeAttribute('aria-label');
+    }
   }
 
   /**
