@@ -49,16 +49,109 @@ describe('CK-Tabs Accessibility Tests', () => {
 
   describe('ARIA Attributes', () => {
     test('should have proper role attributes', () => {
+      const tablist = tabs.shadowRoot?.querySelector('.tab-headings');
       const headings = tabs.shadowRoot?.querySelectorAll('.tab-heading');
       const panels = tabs.shadowRoot?.querySelectorAll('.panel');
-      
+
+      expect(tablist?.getAttribute('role')).toBe('tablist');
+
       headings?.forEach(heading => {
         expect(heading.getAttribute('role')).toBe('tab');
       });
-      
+
       panels?.forEach(panel => {
         expect(panel.getAttribute('role')).toBe('tabpanel');
       });
+    });
+
+    test('should omit tablist aria-label when host provides no label or only whitespace', () => {
+      const tablist = tabs.shadowRoot?.querySelector('.tab-headings');
+      expect(tablist?.hasAttribute('aria-label')).toBe(false);
+
+      tabs.setAttribute('aria-label', '   ');
+      expect(tablist?.hasAttribute('aria-label')).toBe(false);
+
+      tabs.removeAttribute('aria-label');
+      tabs.setAttribute('label', '\t\n  ');
+      expect(tablist?.hasAttribute('aria-label')).toBe(false);
+    });
+
+    test('should forward initial and dynamic aria-label and label attributes without rebuilding shadow DOM', () => {
+      const labeledTabs = new CKTabs();
+      labeledTabs.setAttribute('aria-label', 'Initial Settings');
+      const childTab = document.createElement('ck-tab') as CKTab;
+      childTab.label = 'General';
+      labeledTabs.appendChild(childTab);
+      document.body.appendChild(labeledTabs);
+
+      const tablistBefore = labeledTabs.shadowRoot?.querySelector('.tab-headings');
+      const firstButtonBefore = labeledTabs.shadowRoot?.querySelector('.tab-heading');
+      expect(tablistBefore?.getAttribute('role')).toBe('tablist');
+      expect(tablistBefore?.getAttribute('aria-label')).toBe('Initial Settings');
+
+      // Dynamic update to aria-label should not rebuild shadow DOM
+      labeledTabs.setAttribute('aria-label', 'Updated "Settings" & <Options>');
+      const tablistAfter = labeledTabs.shadowRoot?.querySelector('.tab-headings');
+      const firstButtonAfter = labeledTabs.shadowRoot?.querySelector('.tab-heading');
+      expect(tablistAfter).toBe(tablistBefore);
+      expect(firstButtonAfter).toBe(firstButtonBefore);
+      expect(tablistAfter?.getAttribute('aria-label')).toBe('Updated "Settings" & <Options>');
+
+      // Removing aria-label falls back to label attribute
+      labeledTabs.setAttribute('label', 'Fallback Label');
+      expect(tablistAfter?.getAttribute('aria-label')).toBe('Updated "Settings" & <Options>');
+      labeledTabs.removeAttribute('aria-label');
+      expect(tablistAfter?.getAttribute('aria-label')).toBe('Fallback Label');
+
+      // Removing label omits aria-label
+      labeledTabs.removeAttribute('label');
+      expect(tablistAfter?.hasAttribute('aria-label')).toBe(false);
+    });
+
+    test('should resolve light DOM aria-labelledby into shadow tablist aria-label', () => {
+      const heading = document.createElement('h2');
+      heading.id = 'tabs-heading';
+      heading.textContent = '  Account Sections  ';
+      const subheading = document.createElement('span');
+      subheading.id = 'tabs-subheading';
+      subheading.textContent = 'Billing & Profile';
+      document.body.appendChild(heading);
+      document.body.appendChild(subheading);
+
+      const tablist = tabs.shadowRoot?.querySelector('.tab-headings');
+
+      tabs.setAttribute('aria-labelledby', 'tabs-heading');
+      expect(tablist?.getAttribute('aria-label')).toBe('Account Sections');
+
+      // Multiple space-separated IDs
+      tabs.setAttribute('aria-labelledby', 'tabs-heading tabs-subheading');
+      expect(tablist?.getAttribute('aria-label')).toBe('Account Sections Billing & Profile');
+
+      // Precedence over aria-label and label
+      tabs.setAttribute('aria-label', 'Secondary Aria Label');
+      tabs.setAttribute('label', 'Tertiary Label');
+      expect(tablist?.getAttribute('aria-label')).toBe('Account Sections Billing & Profile');
+
+      // Falls back to aria-label when referenced IDs cannot be resolved
+      tabs.setAttribute('aria-labelledby', 'missing-id');
+      expect(tablist?.getAttribute('aria-label')).toBe('Secondary Aria Label');
+    });
+
+    test('should retain tablist role and aria-label after addTab and removeTab', () => {
+      tabs.setAttribute('aria-label', 'Dynamic Navigation');
+      expect(tabs.shadowRoot?.querySelector('.tab-headings')?.getAttribute('aria-label')).toBe(
+        'Dynamic Navigation'
+      );
+
+      tabs.addTab('Fourth Tab', '<p>Fourth content</p>');
+      let tablist = tabs.shadowRoot?.querySelector('.tab-headings');
+      expect(tablist?.getAttribute('role')).toBe('tablist');
+      expect(tablist?.getAttribute('aria-label')).toBe('Dynamic Navigation');
+
+      tabs.removeTab(3);
+      tablist = tabs.shadowRoot?.querySelector('.tab-headings');
+      expect(tablist?.getAttribute('role')).toBe('tablist');
+      expect(tablist?.getAttribute('aria-label')).toBe('Dynamic Navigation');
     });
 
     test('should have proper aria-selected attributes', () => {

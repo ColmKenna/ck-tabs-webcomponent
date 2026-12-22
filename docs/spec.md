@@ -179,10 +179,15 @@ interface CKTab extends HTMLElement {
 
 ### 4.2 ARIA Implementation
 
-#### ARIA-001: Roles
+#### ARIA-001: Roles and Accessible Naming
+- Tablist container: Explicit `role="tablist"` on `.tab-headings`
+- Tablist accessible name:
+  - Host `aria-labelledby`: Resolves referenced light DOM element text into `aria-label` on the `role="tablist"` container
+  - Host `aria-label` or `label`: Forwarded to `aria-label` on the `role="tablist"` container when `aria-labelledby` does not resolve to text
+  - Empty or whitespace-only values omit `aria-label` on the `role="tablist"` container
+  - Dynamic updates to `aria-labelledby`, `aria-label`, or `label` sync to the tablist without rebuilding shadow DOM
 - Tab headers: `role="tab"`
 - Content panels: `role="tabpanel"`
-- Container: Implicit `tablist` semantics
 
 #### ARIA-002: States
 - `aria-selected`: Indicates active tab
