@@ -111,9 +111,10 @@ export class CKTabs extends HTMLElement {
         color: var(--text-light, #ffffff);
       }
 
-      .tab-heading:focus {
+      .tab-heading:focus-visible {
         outline: 2px solid var(--focus-color, #007bff);
         outline-offset: -2px;
+        box-shadow: inset 0 0 0 4px var(--focus-ring-inner, #ffffff);
       }
 
       .tab-heading.active {
@@ -222,6 +223,26 @@ export class CKTabs extends HTMLElement {
         
         .tab-heading {
           border: 1px solid;
+        }
+      }
+
+      /* Forced colors mode support (Windows High Contrast) */
+      @media (forced-colors: active) {
+        .tab-heading.active {
+          forced-color-adjust: none;
+          background-color: Highlight;
+          color: HighlightText;
+          border-bottom: 3px solid CanvasText;
+        }
+
+        .tab-heading:focus-visible {
+          outline: 2px solid Highlight;
+          outline-offset: -4px;
+          box-shadow: none;
+        }
+
+        .tab-heading.active:focus-visible {
+          outline-color: HighlightText;
         }
       }
 
