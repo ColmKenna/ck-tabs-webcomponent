@@ -43,6 +43,21 @@ export class CKTab extends HTMLElement {
   }
 }
 
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'area[href]',
+  'button:not([disabled])',
+  'input:not([disabled]):not([type="hidden"])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  'iframe',
+  'audio[controls]',
+  'video[controls]',
+  '[contenteditable]:not([contenteditable="false"])',
+  '[tabindex]:not([tabindex="-1"])',
+  'details > summary:first-of-type',
+].join(', ');
+
 /**
  * Container element that manages tab state and presentation
  */
@@ -50,6 +65,8 @@ export class CKTabs extends HTMLElement {
   private shadow: ShadowRoot;
   private currentActiveIndex: number = 0;
   private styleSheet?: CSSStyleSheet;
+  private resizeObserver?: ResizeObserver;
+  private listenersAttached: boolean = false;
 
   constructor() {
     super();
@@ -59,6 +76,28 @@ export class CKTabs extends HTMLElement {
   connectedCallback() {
     this.render();
     this.setupEventListeners();
+  }
+
+  disconnectedCallback() {
+    this.disconnectObservers();
+  }
+
+  /**
+   * Gets the tab activation mode ('automatic' or 'manual')
+   */
+  get activation(): 'automatic' | 'manual' {
+    return this.getAttribute('activation') === 'manual' ? 'manual' : 'automatic';
+  }
+
+  /**
+   * Sets the tab activation mode ('automatic' or 'manual')
+   */
+  set activation(value: 'automatic' | 'manual') {
+    if (value === 'manual') {
+      this.setAttribute('activation', 'manual');
+    } else {
+      this.setAttribute('activation', 'automatic');
+    }
   }
 
   /**
@@ -143,6 +182,20 @@ export class CKTabs extends HTMLElement {
         overflow-y: auto;
         color: var(--tab-content-text, #333333);
         box-sizing: border-box;
+      }
+
+      .panel-content:focus {
+        outline: 2px solid var(--focus-color, #007bff);
+        outline-offset: -2px;
+      }
+
+      .panel-content:focus:not(:focus-visible) {
+        outline: none;
+      }
+
+      .panel-content:focus-visible {
+        outline: 2px solid var(--focus-color, #007bff);
+        outline-offset: -2px;
       }
 
       .panel-content h1 {
@@ -255,6 +308,8 @@ export class CKTabs extends HTMLElement {
    * Renders the tab component with all tabs and panels
    */
   private render(): void {
+    this.disconnectObservers();
+
     const tabs = Array.from(this.querySelectorAll('ck-tab')) as CKTab[];
     let activeIndex = tabs.findIndex((tab) => tab.active);
     if (activeIndex === -1) activeIndex = 0;
@@ -277,6 +332,7 @@ export class CKTabs extends HTMLElement {
         aria-selected="${index === activeIndex}"
         aria-controls="panel-${index}"
         id="tab-${index}"
+        tabindex="${index === activeIndex ? '0' : '-1'}"
         type="button"
       >
         ${this.escapeHtml(tab.label)}
@@ -313,12 +369,115 @@ export class CKTabs extends HTMLElement {
     tabs.forEach((tab, index) => {
       tab.setAttribute('slot', `tab-${index}`);
     });
+
+    this.setupPanelObservers();
+    this.updatePanelTabindex();
+  }
+
+  /**
+   * Disconnects observers used for conditional panel focus management
+   */
+  private disconnectObservers(): void {
+    if (this.resizeObserver) {
+      this.resizeObserver.disconnect();
+      this.resizeObserver = undefined;
+    }
+  }
+
+  /**
+   * Observes slot changes and panel resizes to keep panel tabindex accurate
+   */
+  private setupPanelObservers(): void {
+    const slots = this.shadow.querySelectorAll('slot');
+    slots.forEach((slot) => {
+      slot.addEventListener('slotchange', () => {
+        this.updatePanelTabindex();
+      });
+    });
+
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => {
+        this.updatePanelTabindex();
+      });
+
+      const panelContents = this.shadow.querySelectorAll('.panel-content');
+      panelContents.forEach((panelContent) => {
+        this.resizeObserver?.observe(panelContent);
+      });
+    }
+  }
+
+  /**
+   * Checks whether a container has any keyboard-focusable descendants
+   */
+  private hasFocusableDescendants(container: Element | undefined): boolean {
+    if (!container) {
+      return false;
+    }
+
+    const candidates = container.querySelectorAll(FOCUSABLE_SELECTOR);
+    for (const element of Array.from(candidates)) {
+      if (element.closest('[hidden], [inert]')) {
+        continue;
+      }
+      const tabIndexAttr = element.getAttribute('tabindex');
+      if (tabIndexAttr !== null && parseInt(tabIndexAttr, 10) < 0) {
+        continue;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Updates roving tabindex across all tab heading buttons
+   */
+  private updateRovingTabindex(focusedIndex: number): void {
+    const headings = this.shadow.querySelectorAll('.tab-heading');
+    headings.forEach((heading, index) => {
+      heading.setAttribute('tabindex', index === focusedIndex ? '0' : '-1');
+    });
+  }
+
+  /**
+   * Conditionally sets tabindex="0" on the active .panel-content when it overflows
+   * or when the active ck-tab has no focusable descendants
+   */
+  private updatePanelTabindex(): void {
+    const tabs = this.querySelectorAll('ck-tab') as NodeListOf<CKTab>;
+    const panels = this.shadow.querySelectorAll('.panel');
+
+    panels.forEach((panel, index) => {
+      const panelContent = panel.querySelector('.panel-content') as HTMLElement | null;
+      if (!panelContent) {
+        return;
+      }
+
+      if (index !== this.currentActiveIndex) {
+        panelContent.removeAttribute('tabindex');
+        return;
+      }
+
+      const isOverflowing = panelContent.scrollHeight > panelContent.clientHeight;
+      const hasFocusable = this.hasFocusableDescendants(tabs[index]);
+
+      if (isOverflowing || !hasFocusable) {
+        panelContent.setAttribute('tabindex', '0');
+      } else {
+        panelContent.removeAttribute('tabindex');
+      }
+    });
   }
 
   /**
    * Sets up event listeners for tab interaction
    */
   private setupEventListeners(): void {
+    if (this.listenersAttached) {
+      return;
+    }
+    this.listenersAttached = true;
+
     this.shadow.addEventListener('click', (e) => {
       const target = e.target as HTMLElement;
       if (target.classList.contains('tab-heading')) {
@@ -334,35 +493,50 @@ export class CKTabs extends HTMLElement {
       if (target.classList.contains('tab-heading')) {
         const index = parseInt(target.dataset.index || '0');
         const tabs = this.shadow.querySelectorAll('.tab-heading');
+        if (tabs.length === 0) {
+          return;
+        }
+        const isManual = this.activation === 'manual';
 
+        let targetIndex: number | null = null;
         switch (keyEvent.key) {
           case 'ArrowLeft':
           case 'ArrowUp': {
             keyEvent.preventDefault();
-            const prevIndex = index > 0 ? index - 1 : tabs.length - 1;
-            (tabs[prevIndex] as HTMLElement).focus();
-            this.setActiveTab(prevIndex);
+            targetIndex = index > 0 ? index - 1 : tabs.length - 1;
             break;
           }
           case 'ArrowRight':
           case 'ArrowDown': {
             keyEvent.preventDefault();
-            const nextIndex = index < tabs.length - 1 ? index + 1 : 0;
-            (tabs[nextIndex] as HTMLElement).focus();
-            this.setActiveTab(nextIndex);
+            targetIndex = index < tabs.length - 1 ? index + 1 : 0;
             break;
           }
           case 'Home': {
             keyEvent.preventDefault();
-            (tabs[0] as HTMLElement).focus();
-            this.setActiveTab(0);
+            targetIndex = 0;
             break;
           }
           case 'End': {
             keyEvent.preventDefault();
-            (tabs[tabs.length - 1] as HTMLElement).focus();
-            this.setActiveTab(tabs.length - 1);
+            targetIndex = tabs.length - 1;
             break;
+          }
+          case 'Enter':
+          case ' ': {
+            if (isManual) {
+              keyEvent.preventDefault();
+              this.setActiveTab(index);
+            }
+            break;
+          }
+        }
+
+        if (targetIndex !== null) {
+          this.updateRovingTabindex(targetIndex);
+          (tabs[targetIndex] as HTMLElement).focus();
+          if (!isManual) {
+            this.setActiveTab(targetIndex);
           }
         }
       }
@@ -404,6 +578,8 @@ export class CKTabs extends HTMLElement {
     }
 
     this.currentActiveIndex = index;
+    this.updateRovingTabindex(index);
+    this.updatePanelTabindex();
 
     // Dispatch custom events
     this.dispatchEvent(

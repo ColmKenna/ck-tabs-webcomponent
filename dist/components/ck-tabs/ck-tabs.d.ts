@@ -28,8 +28,19 @@ export declare class CKTabs extends HTMLElement {
     private shadow;
     private currentActiveIndex;
     private styleSheet?;
+    private resizeObserver?;
+    private listenersAttached;
     constructor();
     connectedCallback(): void;
+    disconnectedCallback(): void;
+    /**
+     * Gets the tab activation mode ('automatic' or 'manual')
+     */
+    get activation(): 'automatic' | 'manual';
+    /**
+     * Sets the tab activation mode ('automatic' or 'manual')
+     */
+    set activation(value: 'automatic' | 'manual');
     /**
      * Creates and applies styles using Constructable Stylesheet Pattern with fallback
      */
@@ -38,6 +49,27 @@ export declare class CKTabs extends HTMLElement {
      * Renders the tab component with all tabs and panels
      */
     private render;
+    /**
+     * Disconnects observers used for conditional panel focus management
+     */
+    private disconnectObservers;
+    /**
+     * Observes slot changes and panel resizes to keep panel tabindex accurate
+     */
+    private setupPanelObservers;
+    /**
+     * Checks whether a container has any keyboard-focusable descendants
+     */
+    private hasFocusableDescendants;
+    /**
+     * Updates roving tabindex across all tab heading buttons
+     */
+    private updateRovingTabindex;
+    /**
+     * Conditionally sets tabindex="0" on the active .panel-content when it overflows
+     * or when the active ck-tab has no focusable descendants
+     */
+    private updatePanelTabindex;
     /**
      * Sets up event listeners for tab interaction
      */
