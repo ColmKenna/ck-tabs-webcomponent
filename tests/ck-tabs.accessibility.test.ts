@@ -61,6 +61,15 @@ describe('CK-Tabs Accessibility Tests', () => {
       });
     });
 
+    test('should group all tabs, and only tabs, in a tablist', () => {
+      const tablists = tabs.shadowRoot!.querySelectorAll('[role="tablist"]');
+
+      expect(tablists).toHaveLength(1);
+      expect(Array.from(tablists[0].children)).toEqual(
+        Array.from(tabs.shadowRoot!.querySelectorAll('[role="tab"]'))
+      );
+    });
+
     test('should have proper aria-selected attributes', () => {
       const headings = tabs.shadowRoot?.querySelectorAll('.tab-heading');
       

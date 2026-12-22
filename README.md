@@ -148,6 +148,7 @@ The component uses CSS custom properties for comprehensive theming support.
 | `--tab-content-bg` | `#ffffff` | Background color for tab content |
 | `--tab-content-text` | `#333333` | Text color for tab content |
 | `--focus-color` | `#007bff` | Focus outline color |
+| `--tab-panel-height` | `auto` | Panel height; set a length (e.g. `450px`) for a fixed, scrolling panel |
 | `--scrollbar-track` | `#f1f1f1` | Scrollbar track color |
 | `--scrollbar-thumb` | `#c1c1c1` | Scrollbar thumb color |
 | `--tab-font-family` | `system-ui, sans-serif` | Font family for tabs |
@@ -232,6 +233,7 @@ function applyTheme(themeName) {
 
 ### ARIA Implementation
 
+- `role="tablist"` on the tab row
 - `role="tab"` on tab headers
 - `role="tabpanel"` on content panels  
 - `aria-selected` indicates active tab

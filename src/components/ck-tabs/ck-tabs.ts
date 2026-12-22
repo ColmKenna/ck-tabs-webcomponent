@@ -66,25 +66,26 @@ export class CKTabs extends HTMLElement {
    */
   private createStyles(): string {
     const cssText = `
-      .tab-headings {
-        display: flex;
-        flex-direction: row;
-        overflow-x: overlay;
-        width: 100%;
-        border-bottom: 1px solid var(--tab-border, #e0e0e0);
-        background: var(--tab-bg, #ffffff);
-      }
       :host {
         display: flex;
-        flex-wrap: wrap;
+        flex-direction: column;
+        box-sizing: border-box;
         background: var(--tab-bg, #ffffff);
         border: 1px solid var(--tab-border, #e0e0e0);
         border-radius: 8px;
-        align-items: stretch;
-        width: 80%;
+        width: 100%;
         margin: 0 auto;
         overflow: hidden;
         font-family: var(--tab-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
+      }
+
+      /* Stacked vertically by default; becomes a scrollable row from 600px */
+      .tab-headings {
+        display: flex;
+        flex-direction: column;
+        flex: none;
+        width: 100%;
+        background: var(--tab-bg, #ffffff);
       }
 
       .tab-heading {
@@ -125,8 +126,10 @@ export class CKTabs extends HTMLElement {
       .panel {
         display: none;
         background: var(--tab-content-bg, #ffffff);
+        flex: 1 1 auto;
         width: 100%;
-        height: 450px;
+        height: var(--tab-panel-height, auto);
+        min-height: 0;
         overflow: hidden;
         box-sizing: border-box;
       }
@@ -191,8 +194,42 @@ export class CKTabs extends HTMLElement {
 
       /* Responsive design for desktop */
       @media (min-width: 600px) {
+        /*
+         * Edge shadows show that more tabs are available. The first two layers
+         * scroll with the tabs and cover the shadows at either end of the row.
+         */
+        .tab-headings {
+          flex-direction: row;
+          overflow-x: auto;
+          overflow-y: hidden;
+          border-bottom: 1px solid var(--tab-border, #e0e0e0);
+          background:
+            linear-gradient(var(--tab-bg, #ffffff), var(--tab-bg, #ffffff)) left / 24px 100% no-repeat local,
+            linear-gradient(var(--tab-bg, #ffffff), var(--tab-bg, #ffffff)) right / 24px 100% no-repeat local,
+            linear-gradient(to right, rgba(0, 0, 0, 0.3), transparent) left / 16px 100% no-repeat scroll,
+            linear-gradient(to left, rgba(0, 0, 0, 0.3), transparent) right / 16px 100% no-repeat scroll,
+            var(--tab-bg, #ffffff);
+        }
+
+        /* Styled so the scrollbar stays visible where overlay scrollbars auto-hide */
+        .tab-headings::-webkit-scrollbar {
+          height: 8px;
+        }
+
+        .tab-headings::-webkit-scrollbar-track {
+          background: var(--scrollbar-track, #f1f1f1);
+        }
+
+        .tab-headings::-webkit-scrollbar-thumb {
+          background: var(--scrollbar-thumb, #c1c1c1);
+          border-radius: 4px;
+        }
+
         .tab-heading {
+          flex: none;
           width: auto;
+          white-space: nowrap;
+          background: transparent;
           border-bottom: none;
           border-radius: 8px 8px 0 0;
         }
@@ -305,7 +342,7 @@ export class CKTabs extends HTMLElement {
 
     this.shadow.innerHTML = `
       ${styleElement}
-      <div class="tab-headings">${headingsHtml}</div>
+      <div class="tab-headings" role="tablist">${headingsHtml}</div>
       ${panelsHtml}
     `;
 
@@ -313,6 +350,31 @@ export class CKTabs extends HTMLElement {
     tabs.forEach((tab, index) => {
       tab.setAttribute('slot', `tab-${index}`);
     });
+
+    this.scrollHeadingIntoView(activeIndex);
+  }
+
+  /**
+   * Scrolls the tab row so the given heading is fully visible, leaving part of
+   * the neighbouring tab showing. Only the row moves, never the page.
+   */
+  private scrollHeadingIntoView(index: number): void {
+    const list = this.shadow.querySelector('.tab-headings');
+    const heading = this.shadow.querySelectorAll('.tab-heading')[index];
+    if (!list || !heading || list.scrollWidth <= list.clientWidth) return;
+
+    const neighbourPeek = 40;
+    const listRect = list.getBoundingClientRect();
+    const headingRect = heading.getBoundingClientRect();
+    const overflowLeft = headingRect.left - neighbourPeek - listRect.left;
+    const overflowRight = headingRect.right + neighbourPeek - listRect.right;
+
+    if (overflowLeft < 0) {
+      list.scrollLeft += overflowLeft;
+    } else if (overflowRight > 0) {
+      // Never scroll so far that the start of a wide heading is hidden
+      list.scrollLeft += Math.min(overflowRight, overflowLeft);
+    }
   }
 
   /**
@@ -404,6 +466,7 @@ export class CKTabs extends HTMLElement {
     }
 
     this.currentActiveIndex = index;
+    this.scrollHeadingIntoView(index);
 
     // Dispatch custom events
     this.dispatchEvent(

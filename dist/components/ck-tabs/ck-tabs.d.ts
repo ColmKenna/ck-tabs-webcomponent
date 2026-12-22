@@ -39,6 +39,11 @@ export declare class CKTabs extends HTMLElement {
      */
     private render;
     /**
+     * Scrolls the tab row so the given heading is fully visible, leaving part of
+     * the neighbouring tab showing. Only the row moves, never the page.
+     */
+    private scrollHeadingIntoView;
+    /**
      * Sets up event listeners for tab interaction
      */
     private setupEventListeners;

@@ -145,6 +145,8 @@ export interface CKTabsCSSProperties {
   '--tab-content-bg'?: string;
   /** Text color for tab content */
   '--tab-content-text'?: string;
+  /** Panel height (default: auto) */
+  '--tab-panel-height'?: string;
   /** Focus outline color */
   '--focus-color'?: string;
   /** Scrollbar track color */

@@ -338,6 +338,51 @@ describe('CK-Tabs Component Suite', () => {
       });
     });
 
+    describe('Tab Row Scrolling', () => {
+      const rect = (left: number, right: number) => ({ left, right } as DOMRect);
+
+      // Lays out 100px-wide headings in a 250px-wide row, honouring scrollLeft
+      const mockLayout = () => {
+        const list = tabs.shadowRoot!.querySelector('.tab-headings') as HTMLElement;
+        list.getBoundingClientRect = () => rect(0, 250);
+        Object.defineProperty(list, 'clientWidth', { value: 250 });
+        Object.defineProperty(list, 'scrollWidth', { value: 500 });
+        list.querySelectorAll('.tab-heading').forEach((heading, i) => {
+          heading.getBoundingClientRect = () =>
+            rect(i * 100 - list.scrollLeft, (i + 1) * 100 - list.scrollLeft);
+        });
+        return list;
+      };
+
+      beforeEach(() => {
+        tabs.innerHTML = [0, 1, 2, 3, 4]
+          .map((i) => `<ck-tab label="Tab ${i}">Content ${i}</ck-tab>`)
+          .join('');
+        tabs.remove();
+        document.body.appendChild(tabs);
+      });
+
+      test('should reveal an off-screen tab activated programmatically', () => {
+        const list = mockLayout();
+        tabs.activateTab(3);
+        // Right edge (400) plus 40px of the next tab, minus the 250px row
+        expect(list.scrollLeft).toBe(190);
+      });
+
+      test('should scroll back to reveal an earlier tab', () => {
+        const list = mockLayout();
+        list.scrollLeft = 250;
+        tabs.activateTab(1);
+        expect(list.scrollLeft).toBe(60);
+      });
+
+      test('should not scroll when the tab is already fully visible', () => {
+        const list = mockLayout();
+        tabs.activateTab(1);
+        expect(list.scrollLeft).toBe(0);
+      });
+    });
+
     describe('Content and Slotting', () => {
       test('should assign slot names to tabs correctly', () => {
         const tab1 = document.createElement('ck-tab') as CKTab;

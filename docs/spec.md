@@ -13,6 +13,8 @@ The CK-Tabs component provides a standardized, accessible tabbed interface for o
 - **Acceptance Criteria**:
   - WHEN viewport width >= 600px THEN tabs display horizontally
   - WHEN viewport width < 600px THEN tabs display vertically stacked
+  - WHEN horizontal tabs exceed the available width THEN labels stay on one line and the tab row scrolls with visible scroll cues
+  - WHEN a tab outside the visible part of the row is activated THEN the row scrolls to reveal it
   - GIVEN multiple tabs WHEN rendered THEN all tab labels are visible
 
 #### FR-002: Content Management
@@ -147,6 +149,7 @@ interface CKTab extends HTMLElement {
 - `--text-light`: Light text color for active states
 - `--tab-content-bg`: Background color for content
 - `--tab-content-text`: Text color for content
+- `--tab-panel-height`: Panel height (default `auto`, sized to content)
 - `--focus-color`: Focus outline color
 
 #### 3.2.3 Scrollbar Properties
@@ -182,7 +185,7 @@ interface CKTab extends HTMLElement {
 #### ARIA-001: Roles
 - Tab headers: `role="tab"`
 - Content panels: `role="tabpanel"`
-- Container: Implicit `tablist` semantics
+- Tab row: `role="tablist"`
 
 #### ARIA-002: States
 - `aria-selected`: Indicates active tab
