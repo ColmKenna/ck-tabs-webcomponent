@@ -135,6 +135,8 @@ export class CKTab extends HTMLElement {
  * reordering or changing them updates the component.
  */
 export class CKTabs extends HTMLElement {
+  static readonly observedAttributes = ['aria-label', 'aria-labelledby'];
+
   private readonly shadow: ShadowRoot;
   private readonly tabList: HTMLDivElement;
   private readonly panels: HTMLDivElement;
@@ -169,12 +171,18 @@ export class CKTabs extends HTMLElement {
   connectedCallback() {
     // Children from innerHTML or a cloned template are upgraded after their parent
     customElements.upgrade(this);
+    this.updateAccessibleName();
     this.sync(this.observer.takeRecords());
     this.scrollActiveHeadingIntoView();
   }
 
   disconnectedCallback() {
     this.observer.disconnect();
+  }
+
+  attributeChangedCallback() {
+    // While disconnected, references cannot be resolved; connecting does it
+    if (this.isConnected) this.updateAccessibleName();
   }
 
   // Public API methods
@@ -372,6 +380,25 @@ export class CKTabs extends HTMLElement {
     );
   }
 
+  /**
+   * Names the tab list after the host. ID references cannot cross into the shadow
+   * root, so the text of aria-labelledby elements is copied instead.
+   */
+  private updateAccessibleName(): void {
+    const root = this.getRootNode() as Document | ShadowRoot;
+    const labelledBy = (this.getAttribute('aria-labelledby') ?? '')
+      .split(/\s+/)
+      .map((id) => (id && root.getElementById(id)?.textContent) || '')
+      .join(' ');
+    const name = normalizeText(labelledBy) || normalizeText(this.getAttribute('aria-label') ?? '');
+
+    if (name) {
+      this.tabList.setAttribute('aria-label', name);
+    } else {
+      this.tabList.removeAttribute('aria-label');
+    }
+  }
+
   // User interaction
 
   private handleClick(event: MouseEvent): void {
@@ -491,6 +518,10 @@ export class CKTabs extends HTMLElement {
 
 function isTab(element: Element): element is CKTab {
   return element.localName === 'ck-tab';
+}
+
+function normalizeText(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
 }
 
 function createView(): TabView {

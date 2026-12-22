@@ -207,7 +207,7 @@ interface CKTab extends HTMLElement {
 #### ARIA-001: Roles
 - Tab headers: `role="tab"`
 - Content panels: `role="tabpanel"`
-- Tab row: `role="tablist"`
+- Tab row: `role="tablist"`, set explicitly
 
 #### ARIA-002: States
 - `aria-selected`: Indicates active tab
@@ -218,6 +218,12 @@ interface CKTab extends HTMLElement {
 - `aria-controls`: Links tabs to panels
 - `aria-labelledby`: Links panels to tabs
 - `id` attributes: Unique identifiers for relationships
+
+#### ARIA-004: Accessible Name
+- WHEN `ck-tabs` has `aria-labelledby` THEN the text of the referenced elements in the same document or shadow root names the tab row
+- WHEN `ck-tabs` has only `aria-label`, or the references have no text THEN `aria-label` names the tab row
+- WHEN neither provides text THEN the tab row has no `aria-label`
+- WHEN either attribute changes THEN the name updates; edits inside a referenced element are not tracked
 
 ## 5. Performance Requirements
 

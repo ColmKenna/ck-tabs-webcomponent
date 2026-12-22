@@ -233,7 +233,7 @@
         <div class="demo-section">
             <h2>🧩 Many Tabs Demo</h2>
             <p>This demo shows how CK-Tabs handles more than 6 tabs. Resize the window to see the tab row scroll, then stack vertically below 600px.</p>
-            <ck-tabs id="wrap-tabs">
+            <ck-tabs id="wrap-tabs" aria-label="Many tabs">
                 <ck-tab label="Tab 1" active>
                     <h1>Tab 1</h1>
                     <p>Content for Tab 1.</p>
@@ -299,7 +299,7 @@
             <h2>🚀 Basic Example</h2>
             <p>Simple tabs with minimal setup. Just define your tabs and content!</p>
             
-            <ck-tabs id="basic-tabs">
+            <ck-tabs id="basic-tabs" aria-label="Basic example">
                 <ck-tab label="Welcome" active>
                     <h1>Welcome to CK-Tabs</h1>
                     <p>This is a modern, accessible tabs component built with Web Components. It provides seamless content organization through labeled tabs with associated panels.</p>
@@ -367,7 +367,7 @@
                 </select>
             </div>
 
-            <ck-tabs id="themed-tabs">
+            <ck-tabs id="themed-tabs" aria-label="Themes">
                 <ck-tab label="Light Theme" active>
                     <h1>Light Theme</h1>
                     <p>The default light theme provides a clean, professional appearance suitable for most applications.</p>
@@ -413,7 +413,7 @@
             <h2>⚡ API Demonstration</h2>
             <p>Interact with the tabs programmatically using the component's JavaScript API.</p>
 
-            <ck-tabs id="api-tabs">
+            <ck-tabs id="api-tabs" aria-label="JavaScript API">
                 <ck-tab label="Tab 1" active>
                     <h1>Programmatic Tab 1</h1>
                     <p>This tab was activated programmatically. You can control tab state using JavaScript methods.</p>
@@ -468,7 +468,7 @@ tabs.removeTab(tabs.querySelectorAll('ck-tab').length - 1);</code></pre>
             <h2>🧰 Disabled Tabs, Rich Labels and Empty State</h2>
             <p>Disabled tabs are skipped, labels can hold markup, and a container without tabs can show a message.</p>
 
-            <ck-tabs id="feature-tabs">
+            <ck-tabs id="feature-tabs" aria-label="Mailbox">
                 <span slot="label-inbox">Inbox <span class="badge">3</span></span>
                 <ck-tab name="inbox" label="Inbox" active>
                     <h1>Inbox</h1>
@@ -483,7 +483,7 @@ tabs.removeTab(tabs.querySelectorAll('ck-tab').length - 1);</code></pre>
                 </ck-tab>
             </ck-tabs>
             <br>
-            <ck-tabs id="empty-tabs">
+            <ck-tabs id="empty-tabs" aria-label="Open documents">
                 <p slot="empty" style="padding: 1rem">No tabs are open.</p>
             </ck-tabs>
 
@@ -506,7 +506,7 @@ tabs.removeTab(tabs.querySelectorAll('ck-tab').length - 1);</code></pre>
             <h2>📡 Event Handling</h2>
             <p>Monitor tab events in real-time. Switch tabs below to see events in the log.</p>
 
-            <ck-tabs id="event-tabs">
+            <ck-tabs id="event-tabs" aria-label="Events">
                 <ck-tab label="Event Tab 1" active>
                     <h1>Event Monitoring</h1>
                     <p>Switch between tabs to see events logged in real-time below.</p>
@@ -573,7 +573,7 @@ tabs.addEventListener('tab-change', (e) => {
                 </ul>
             </div>
 
-            <ck-tabs id="a11y-tabs">
+            <ck-tabs id="a11y-tabs" aria-label="Accessibility features">
                 <ck-tab label="WCAG Compliance" active>
                     <h1>WCAG 2.1 AA Compliance</h1>
                     <p>This component meets Web Content Accessibility Guidelines (WCAG) 2.1 AA standards:</p>
@@ -589,6 +589,7 @@ tabs.addEventListener('tab-change', (e) => {
                     <h1>ARIA Attributes</h1>
                     <p>The component uses proper ARIA attributes for screen reader support:</p>
                     <ul>
+                        <li><code>role="tablist"</code> on the tab row, named by <code>aria-label</code> or <code>aria-labelledby</code></li>
                         <li><code>role="tab"</code> on tab headers</li>
                         <li><code>role="tabpanel"</code> on content panels</li>
                         <li><code>aria-selected</code> indicates active tab</li>
@@ -615,7 +616,7 @@ tabs.addEventListener('tab-change', (e) => {
             <h2>🚀 Performance Features</h2>
             <p>CK-Tabs is optimized for performance with modern web technologies.</p>
 
-            <ck-tabs id="performance-tabs">
+            <ck-tabs id="performance-tabs" aria-label="Performance features">
                 <ck-tab label="Constructable Stylesheets" active>
                     <h1>Constructable Stylesheets</h1>
                     <p>The component uses Constructable Stylesheets for optimal performance:</p>

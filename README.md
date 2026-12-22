@@ -131,6 +131,19 @@ tabs.addEventListener('before-tab-change', async (e) => {
 });
 ```
 
+#### Accessible Name
+
+Name each `<ck-tabs>` so screen readers can announce what its tabs are for:
+
+```html
+<ck-tabs aria-label="Account settings">...</ck-tabs>
+
+<h2 id="billing-title">Billing</h2>
+<ck-tabs aria-labelledby="billing-title">...</ck-tabs>
+```
+
+`aria-labelledby` wins if both are set. Its text is copied when the element is connected and when the attribute changes, so later edits to the referenced element are not picked up.
+
 ### `<ck-tab>` Individual Tab Element
 
 Individual tab elements that contain the label and content.
@@ -296,7 +309,7 @@ Arrow keys, `Home` and `End` activate the tab they move to and skip disabled tab
 
 ### ARIA Implementation
 
-- `role="tablist"` on the tab row
+- `role="tablist"` on the tab row, named by the host's `aria-label` or `aria-labelledby`
 - `role="tab"` on tab headers
 - `role="tabpanel"` on content panels  
 - `aria-selected` indicates active tab
@@ -458,6 +471,7 @@ MIT License - see [LICENSE](LICENSE) file for details.
 
 **Added**
 - Disabled tabs, rich label slots and an empty state slot
+- Accessible name for the tab row from `aria-label` or `aria-labelledby`
 - Cancelable `before-tab-change` event for controlled selection
 - `part` attributes, and `--tab-panel-height` for a fixed panel height
 - `addTab()` accepts a node as content

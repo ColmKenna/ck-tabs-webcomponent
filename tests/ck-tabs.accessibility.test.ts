@@ -48,6 +48,70 @@ describe('CK-Tabs Accessibility', () => {
     });
   });
 
+  describe('Accessible name', () => {
+    const nameOf = (element: CKTabs) =>
+      element.shadowRoot!.querySelector('[role="tablist"]')!.getAttribute('aria-label');
+
+    const addHeading = (id: string, text: string) => {
+      const heading = document.createElement('h2');
+      heading.id = id;
+      heading.textContent = text;
+      document.body.append(heading);
+    };
+
+    test('should have no name when the host has none', () => {
+      expect(nameOf(tabs)).toBeNull();
+
+      tabs.setAttribute('aria-label', '  ');
+      expect(nameOf(tabs)).toBeNull();
+    });
+
+    test('should follow the aria-label of the host', () => {
+      tabs.setAttribute('aria-label', 'Tom & "Jerry" <b>');
+      expect(nameOf(tabs)).toBe('Tom & "Jerry" <b>');
+
+      tabs.setAttribute('aria-label', 'Account');
+      expect(nameOf(tabs)).toBe('Account');
+
+      tabs.removeAttribute('aria-label');
+      expect(nameOf(tabs)).toBeNull();
+    });
+
+    test('should prefer the text of aria-labelledby elements', () => {
+      addHeading('first', ' Account\n  settings ');
+      addHeading('second', 'Billing');
+      tabs.setAttribute('aria-label', 'Fallback');
+      tabs.setAttribute('aria-labelledby', 'first second');
+      expect(nameOf(tabs)).toBe('Account settings Billing');
+
+      tabs.setAttribute('aria-labelledby', 'missing');
+      expect(nameOf(tabs)).toBe('Fallback');
+    });
+
+    test('should resolve aria-labelledby within an enclosing shadow root', () => {
+      addHeading('title', 'Outside');
+      const host = document.createElement('div');
+      document.body.append(host);
+      const root = host.attachShadow({ mode: 'open' });
+      root.innerHTML =
+        '<h2 id="title">Inside</h2><ck-tabs aria-labelledby="title"><ck-tab></ck-tab></ck-tabs>';
+
+      expect(nameOf(root.querySelector('ck-tabs')!)).toBe('Inside');
+    });
+
+    test('should keep its name when tabs change or it is reconnected', () => {
+      tabs.setAttribute('aria-label', 'Account');
+      tabs.addTab('Fourth', 'Content');
+      tabs.removeTab(0);
+      expect(nameOf(tabs)).toBe('Account');
+
+      tabs.remove();
+      tabs.setAttribute('aria-label', 'Profile');
+      document.body.append(tabs);
+      expect(nameOf(tabs)).toBe('Profile');
+    });
+  });
+
   describe('Keyboard navigation', () => {
     test.each([
       ['ArrowRight', 0, 1],
