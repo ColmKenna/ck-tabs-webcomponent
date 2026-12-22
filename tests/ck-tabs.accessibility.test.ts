@@ -3,6 +3,59 @@
  */
 import { CKTabs, CKTab } from '../src/components/ck-tabs/ck-tabs';
 
+function getComponentCss(): string {
+  let capturedCss = '';
+  const replaceSyncSpy = jest
+    .spyOn(CSSStyleSheet.prototype, 'replaceSync')
+    .mockImplementation((css: string) => {
+      capturedCss = css;
+    });
+
+  try {
+    const testTabs = new CKTabs();
+    const tab = document.createElement('ck-tab') as CKTab;
+    tab.label = 'Style Inspection Tab';
+    testTabs.appendChild(tab);
+    document.body.appendChild(testTabs);
+    testTabs.connectedCallback();
+
+    if (!capturedCss) {
+      capturedCss = testTabs.shadowRoot?.querySelector('style')?.textContent || '';
+    }
+    testTabs.remove();
+  } finally {
+    replaceSyncSpy.mockRestore();
+  }
+
+  return capturedCss;
+}
+
+function hexToRelativeLuminance(hex: string): number {
+  const normalized = hex.replace('#', '');
+  const channels = [0, 2, 4].map((offset) => {
+    const sRGB = parseInt(normalized.slice(offset, offset + 2), 16) / 255;
+    return sRGB <= 0.03928 ? sRGB / 12.92 : Math.pow((sRGB + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+function getContrastRatio(hex1: string, hex2: string): number {
+  const l1 = hexToRelativeLuminance(hex1);
+  const l2 = hexToRelativeLuminance(hex2);
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+function extractCssVarFallback(css: string, varName: string): string {
+  const escaped = varName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = css.match(new RegExp(`var\\(${escaped},\\s*(#[0-9a-fA-F]{6})\\)`));
+  if (!match) {
+    throw new Error(`Could not find fallback hex color for ${varName}`);
+  }
+  return match[1];
+}
+
 describe('CK-Tabs Accessibility Tests', () => {
   let tabs: CKTabs;
   let tab1: CKTab;
@@ -226,12 +279,20 @@ describe('CK-Tabs Accessibility Tests', () => {
       });
     });
 
-    test('should support outline for focus indicators', () => {
-      const heading = tabs.shadowRoot?.querySelector('.tab-heading') as HTMLElement;
-      const styles = getComputedStyle(heading);
-      
-      // The component should have focus styles defined
-      expect(heading).toBeTruthy();
+    test('should define a two-color inset :focus-visible indicator', () => {
+      const css = getComponentCss();
+
+      expect(css).not.toMatch(/\.tab-heading:focus\s*\{/);
+
+      const focusVisibleMatch = css.match(/\.tab-heading:focus-visible\s*\{([^}]+)\}/);
+      expect(focusVisibleMatch).not.toBeNull();
+
+      const focusVisibleBlock = focusVisibleMatch![1];
+      expect(focusVisibleBlock).toContain('outline: 2px solid var(--focus-color, #007bff)');
+      expect(focusVisibleBlock).toMatch(/outline-offset:\s*-\d+px/);
+      expect(focusVisibleBlock).toMatch(
+        /box-shadow:\s*inset\s+0\s+0\s+0\s+\d+px\s+var\(--focus-ring-inner,\s*#ffffff\)/
+      );
     });
   });
 
@@ -269,28 +330,56 @@ describe('CK-Tabs Accessibility Tests', () => {
   });
 
   describe('High Contrast Mode Support', () => {
-    test('should be visible in high contrast mode', () => {
-      // This test verifies the component doesn't rely solely on background colors
-      const headings = tabs.shadowRoot?.querySelectorAll('.tab-heading');
-      const panels = tabs.shadowRoot?.querySelectorAll('.panel');
-      
-      // Components should have borders or other non-color indicators
-      expect(headings?.length).toBeGreaterThan(0);
-      expect(panels?.length).toBeGreaterThan(0);
+    test('should define forced-colors styles with system colors for active and focused tabs', () => {
+      const css = getComponentCss();
+      const forcedColorsIndex = css.indexOf('@media (forced-colors: active)');
+      expect(forcedColorsIndex).toBeGreaterThan(-1);
+
+      const forcedColorsSection = css.slice(forcedColorsIndex);
+
+      const activeTabMatch = forcedColorsSection.match(/\.tab-heading\.active\s*\{([^}]+)\}/);
+      expect(activeTabMatch).not.toBeNull();
+      expect(activeTabMatch![1]).toContain('background-color: Highlight');
+      expect(activeTabMatch![1]).toContain('color: HighlightText');
+      expect(activeTabMatch![1]).toMatch(/border-bottom:\s*\d+px\s+solid\s+(?:Highlight|CanvasText)/);
+
+      const focusVisibleMatch = forcedColorsSection.match(
+        /\.tab-heading:focus-visible\s*\{([^}]+)\}/
+      );
+      expect(focusVisibleMatch).not.toBeNull();
+      expect(focusVisibleMatch![1]).toContain('outline: 2px solid Highlight');
+      expect(focusVisibleMatch![1]).toContain('outline-offset: -4px');
+
+      const activeFocusMatch = forcedColorsSection.match(
+        /\.tab-heading\.active:focus-visible\s*\{([^}]+)\}/
+      );
+      expect(activeFocusMatch).not.toBeNull();
+      expect(activeFocusMatch![1]).toContain('outline-color: HighlightText');
     });
   });
 
   describe('WCAG 2.1 AA Compliance', () => {
-    test('should have sufficient color contrast in default theme', () => {
-      // This is a placeholder - in real implementation you would use
-      // a color contrast checking library
-      const headings = tabs.shadowRoot?.querySelectorAll('.tab-heading');
-      expect(headings?.length).toBeGreaterThan(0);
-      
-      // In a real test, you would check:
-      // - Text contrast ratio >= 4.5:1 for normal text
-      // - Text contrast ratio >= 3:1 for large text
-      // - Non-text contrast ratio >= 3:1 for UI components
+    test('should achieve at least 3:1 focus ring contrast against active and inactive tab backgrounds', () => {
+      const css = getComponentCss();
+
+      const inactiveBg = extractCssVarFallback(css, '--tab-bg');
+      const activeBg = extractCssVarFallback(css, '--primary-hover');
+      const focusOuter = extractCssVarFallback(css, '--focus-color');
+      const focusInner = extractCssVarFallback(css, '--focus-ring-inner');
+      const inactiveText = extractCssVarFallback(css, '--tab-text');
+      const activeText = extractCssVarFallback(css, '--text-light');
+
+      expect(inactiveBg.toLowerCase()).toBe('#ffffff');
+      expect(activeBg.toLowerCase()).toBe('#0056b3');
+
+      // Dual focus ring meets WCAG 2.2 SC 1.4.11 (>= 3:1) on both backgrounds
+      expect(getContrastRatio(focusOuter, inactiveBg)).toBeGreaterThanOrEqual(3);
+      expect(getContrastRatio(focusInner, activeBg)).toBeGreaterThanOrEqual(3);
+      expect(getContrastRatio(focusOuter, focusInner)).toBeGreaterThanOrEqual(3);
+
+      // Default tab text meets WCAG AA (>= 4.5:1) on both backgrounds
+      expect(getContrastRatio(inactiveText, inactiveBg)).toBeGreaterThanOrEqual(4.5);
+      expect(getContrastRatio(activeText, activeBg)).toBeGreaterThanOrEqual(4.5);
     });
 
     test('should be operable with keyboard only', () => {
