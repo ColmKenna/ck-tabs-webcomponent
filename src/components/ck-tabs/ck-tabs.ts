@@ -50,6 +50,9 @@ export class CKTabs extends HTMLElement {
   private shadow: ShadowRoot;
   private currentActiveIndex: number = 0;
   private styleSheet?: CSSStyleSheet;
+  private stylesApplied: boolean = false;
+  private fallbackStyleElement: HTMLStyleElement | null = null;
+  private headingsContainer: HTMLDivElement | null = null;
 
   constructor() {
     super();
@@ -64,7 +67,7 @@ export class CKTabs extends HTMLElement {
   /**
    * Creates and applies styles using Constructable Stylesheet Pattern with fallback
    */
-  private createStyles(): string {
+  private createStyles(): HTMLStyleElement | null {
     const cssText = `
       .tab-headings {
         display: flex;
@@ -241,14 +244,56 @@ export class CKTabs extends HTMLElement {
         }
         this.styleSheet.replaceSync(cssText);
         this.shadow.adoptedStyleSheets = [this.styleSheet];
-        return '';
+        return null;
       } catch (error) {
         console.warn('Constructable Stylesheets not supported, falling back to style element');
       }
     }
 
     // Fallback for Safari and older browsers
-    return `<style>${cssText}</style>`;
+    const style = document.createElement('style');
+    style.textContent = cssText;
+    return style;
+  }
+
+  /**
+   * Creates a tab heading button element directly without HTML string parsing
+   */
+  private createTabHeadingElement(tab: CKTab, index: number, isActive: boolean): HTMLButtonElement {
+    const button = document.createElement('button');
+    button.className = isActive ? 'tab-heading active' : 'tab-heading';
+    button.setAttribute('data-index', String(index));
+    button.setAttribute('role', 'tab');
+    button.setAttribute('aria-selected', String(isActive));
+    button.setAttribute('aria-controls', `panel-${index}`);
+    button.id = `tab-${index}`;
+    button.type = 'button';
+    button.textContent = tab.label;
+    return button;
+  }
+
+  /**
+   * Creates a tab panel element directly without HTML string parsing
+   */
+  private createPanelElement(index: number, isActive: boolean): HTMLDivElement {
+    const panel = document.createElement('div');
+    panel.className = isActive ? 'panel active' : 'panel';
+    panel.setAttribute('role', 'tabpanel');
+    panel.setAttribute('aria-labelledby', `tab-${index}`);
+    panel.id = `panel-${index}`;
+    if (!isActive) {
+      panel.setAttribute('aria-hidden', 'true');
+    }
+
+    const panelContent = document.createElement('div');
+    panelContent.className = 'panel-content';
+
+    const slot = document.createElement('slot');
+    slot.setAttribute('name', `tab-${index}`);
+
+    panelContent.appendChild(slot);
+    panel.appendChild(panelContent);
+    return panel;
   }
 
   /**
@@ -265,54 +310,31 @@ export class CKTabs extends HTMLElement {
       tab.active = index === activeIndex;
     });
 
-    const styleElement = this.createStyles();
+    if (!this.stylesApplied) {
+      this.fallbackStyleElement = this.createStyles();
+      this.stylesApplied = true;
+    }
 
-    const headingsHtml = tabs
-      .map(
-        (tab, index) => `
-      <button 
-        class="tab-heading ${index === activeIndex ? 'active' : ''}" 
-        data-index="${index}"
-        role="tab"
-        aria-selected="${index === activeIndex}"
-        aria-controls="panel-${index}"
-        id="tab-${index}"
-        type="button"
-      >
-        ${this.escapeHtml(tab.label)}
-      </button>
-      `
-      )
-      .join('');
+    const fragment = document.createDocumentFragment();
 
-    const panelsHtml = tabs
-      .map(
-        (tab, index) => `
-      <div 
-        class="panel ${index === activeIndex ? 'active' : ''}"
-        role="tabpanel"
-        aria-labelledby="tab-${index}"
-        id="panel-${index}"
-        ${index !== activeIndex ? 'aria-hidden="true"' : ''}
-      >
-        <div class="panel-content">
-        <slot name="tab-${index}"></slot>
-        </div>
-      </div>
-      `
-      )
-      .join('');
+    if (this.fallbackStyleElement) {
+      fragment.appendChild(this.fallbackStyleElement);
+    }
 
-    this.shadow.innerHTML = `
-      ${styleElement}
-      <div class="tab-headings">${headingsHtml}</div>
-      ${panelsHtml}
-    `;
+    const headingsContainer = document.createElement('div');
+    headingsContainer.className = 'tab-headings';
+    this.headingsContainer = headingsContainer;
+    fragment.appendChild(headingsContainer);
 
-    // Assign slot names to tabs
     tabs.forEach((tab, index) => {
+      const isActive = index === activeIndex;
+      headingsContainer.appendChild(this.createTabHeadingElement(tab, index, isActive));
+      fragment.appendChild(this.createPanelElement(index, isActive));
       tab.setAttribute('slot', `tab-${index}`);
     });
+
+    this.shadow.textContent = '';
+    this.shadow.appendChild(fragment);
   }
 
   /**
@@ -432,15 +454,6 @@ export class CKTabs extends HTMLElement {
     );
   }
 
-  /**
-   * Escapes HTML to prevent XSS
-   */
-  private escapeHtml(text: string): string {
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
-  }
-
   // Public API methods
 
   /**
@@ -476,17 +489,61 @@ export class CKTabs extends HTMLElement {
     tab.label = label;
     tab.innerHTML = content;
 
-    if (active) {
-      // Deactivate all existing tabs first
-      const existingTabs = Array.from(this.querySelectorAll('ck-tab')) as CKTab[];
-      existingTabs.forEach((existingTab) => {
-        existingTab.active = false;
-      });
-      tab.active = true;
+    const headingsContainer =
+      this.headingsContainer && this.headingsContainer.parentNode === this.shadow
+        ? this.headingsContainer
+        : (this.shadow.querySelector('.tab-headings') as HTMLDivElement | null);
+    if (!headingsContainer) {
+      if (active) {
+        const existingTabs = Array.from(this.querySelectorAll('ck-tab')) as CKTab[];
+        existingTabs.forEach((existingTab) => {
+          existingTab.active = false;
+        });
+        tab.active = true;
+      }
+
+      this.appendChild(tab);
+      this.render();
+      return tab;
     }
 
+    const newIndex = headingsContainer.children.length;
+    const isActive = active || newIndex === 0;
+
+    if (active && newIndex > 0) {
+      const prevIndex = this.currentActiveIndex;
+      const prevHeading = headingsContainer.children[prevIndex];
+      if (prevHeading) {
+        prevHeading.classList.remove('active');
+        prevHeading.setAttribute('aria-selected', 'false');
+      }
+
+      const prevPanel = this.shadow.getElementById(`panel-${prevIndex}`);
+      if (prevPanel) {
+        prevPanel.classList.remove('active');
+        prevPanel.setAttribute('aria-hidden', 'true');
+      }
+
+      const prevChild = this.children[prevIndex];
+      if (prevChild && prevChild.tagName === 'CK-TAB') {
+        (prevChild as CKTab).active = false;
+      } else {
+        const existingTabs = this.querySelectorAll('ck-tab') as NodeListOf<CKTab>;
+        if (existingTabs[prevIndex]) {
+          existingTabs[prevIndex].active = false;
+        }
+      }
+    }
+
+    if (isActive) {
+      tab.active = true;
+      this.currentActiveIndex = newIndex;
+    }
+
+    tab.setAttribute('slot', `tab-${newIndex}`);
+    headingsContainer.appendChild(this.createTabHeadingElement(tab, newIndex, isActive));
+    this.shadow.appendChild(this.createPanelElement(newIndex, isActive));
     this.appendChild(tab);
-    this.render();
     return tab;
   }
 
@@ -494,17 +551,78 @@ export class CKTabs extends HTMLElement {
    * Removes a tab by index
    */
   removeTab(index: number): boolean {
-    const tabs = this.querySelectorAll('ck-tab');
-    if (index >= 0 && index < tabs.length) {
-      tabs[index].remove();
-      // If we removed the active tab, activate the first available tab
-      if (index === this.currentActiveIndex && tabs.length > 1) {
-        this.currentActiveIndex = Math.min(index, tabs.length - 2);
+    const tabs = Array.from(this.querySelectorAll('ck-tab')) as CKTab[];
+    if (index < 0 || index >= tabs.length) {
+      return false;
+    }
+
+    tabs[index].remove();
+    tabs.splice(index, 1);
+
+    const headingsContainer =
+      this.headingsContainer && this.headingsContainer.parentNode === this.shadow
+        ? this.headingsContainer
+        : (this.shadow.querySelector('.tab-headings') as HTMLDivElement | null);
+    if (!headingsContainer) {
+      if (index === this.currentActiveIndex && tabs.length > 0) {
+        this.currentActiveIndex = Math.min(index, tabs.length - 1);
       }
       this.render();
       return true;
     }
-    return false;
+
+    const headings = Array.from(headingsContainer.querySelectorAll('.tab-heading'));
+    const panels = Array.from(this.shadow.querySelectorAll('.panel'));
+
+    if (headings[index]) {
+      headings[index].remove();
+      headings.splice(index, 1);
+    }
+
+    if (panels[index]) {
+      panels[index].remove();
+      panels.splice(index, 1);
+    }
+
+    for (let i = index; i < tabs.length; i++) {
+      tabs[i].setAttribute('slot', `tab-${i}`);
+
+      const heading = headings[i];
+      if (heading) {
+        heading.setAttribute('data-index', String(i));
+        heading.id = `tab-${i}`;
+        heading.setAttribute('aria-controls', `panel-${i}`);
+      }
+
+      const panel = panels[i];
+      if (panel) {
+        panel.id = `panel-${i}`;
+        panel.setAttribute('aria-labelledby', `tab-${i}`);
+        const slot = panel.querySelector('slot');
+        if (slot) {
+          slot.setAttribute('name', `tab-${i}`);
+        }
+      }
+    }
+
+    if (tabs.length === 0) {
+      this.currentActiveIndex = 0;
+    } else if (index === this.currentActiveIndex) {
+      this.currentActiveIndex = 0;
+      tabs[0].active = true;
+      if (headings[0]) {
+        headings[0].classList.add('active');
+        headings[0].setAttribute('aria-selected', 'true');
+      }
+      if (panels[0]) {
+        panels[0].classList.add('active');
+        panels[0].removeAttribute('aria-hidden');
+      }
+    } else if (index < this.currentActiveIndex) {
+      this.currentActiveIndex -= 1;
+    }
+
+    return true;
   }
 }
 
