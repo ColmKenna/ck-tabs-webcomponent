@@ -338,6 +338,201 @@ describe('CK-Tabs Component Suite', () => {
       });
     });
 
+    describe('Incremental Shadow DOM Patching', () => {
+      test('addTab appends heading and panel without replacing existing Shadow DOM nodes or re-applying styles', () => {
+        const freshTabs = new CKTabs();
+        const createStylesSpy = jest.spyOn(freshTabs as any, 'createStyles');
+        document.body.appendChild(freshTabs);
+
+        expect(createStylesSpy).toHaveBeenCalledTimes(1);
+
+        const firstTab = freshTabs.addTab('First', '<p>First</p>');
+        const firstHeading = freshTabs.shadowRoot?.querySelector('.tab-heading[data-index="0"]');
+        const firstPanel = freshTabs.shadowRoot?.getElementById('panel-0');
+
+        expect(firstTab.active).toBe(true);
+        expect(firstTab.getAttribute('slot')).toBe('tab-0');
+        expect(freshTabs.getActiveIndex()).toBe(0);
+        expect(freshTabs.getActiveTab()).toBe(firstTab);
+        expect(firstHeading?.classList.contains('active')).toBe(true);
+        expect(firstHeading?.getAttribute('aria-selected')).toBe('true');
+        expect(firstPanel?.classList.contains('active')).toBe(true);
+        expect(firstPanel?.hasAttribute('aria-hidden')).toBe(false);
+
+        const secondTab = freshTabs.addTab('Second', '<p>Second</p>');
+        const headingsAfterSecond = freshTabs.shadowRoot?.querySelectorAll('.tab-heading');
+        const panelsAfterSecond = freshTabs.shadowRoot?.querySelectorAll('.panel');
+
+        expect(headingsAfterSecond?.length).toBe(2);
+        expect(panelsAfterSecond?.length).toBe(2);
+        expect(headingsAfterSecond?.[0]).toBe(firstHeading);
+        expect(panelsAfterSecond?.[0]).toBe(firstPanel);
+        expect(secondTab.getAttribute('slot')).toBe('tab-1');
+        expect(secondTab.active).toBe(false);
+        expect(headingsAfterSecond?.[1].getAttribute('aria-selected')).toBe('false');
+        expect(panelsAfterSecond?.[1].getAttribute('aria-hidden')).toBe('true');
+
+        // Adding an active tab deactivates only the previous active tab and preserves existing nodes
+        const thirdTab = freshTabs.addTab('Third', '<p>Third</p>', true);
+        const headingsAfterThird = freshTabs.shadowRoot?.querySelectorAll('.tab-heading');
+        const panelsAfterThird = freshTabs.shadowRoot?.querySelectorAll('.panel');
+
+        expect(headingsAfterThird?.length).toBe(3);
+        expect(panelsAfterThird?.length).toBe(3);
+        expect(headingsAfterThird?.[0]).toBe(firstHeading);
+        expect(panelsAfterThird?.[0]).toBe(firstPanel);
+        expect(firstTab.active).toBe(false);
+        expect(firstHeading?.classList.contains('active')).toBe(false);
+        expect(firstHeading?.getAttribute('aria-selected')).toBe('false');
+        expect(firstPanel?.classList.contains('active')).toBe(false);
+        expect(firstPanel?.getAttribute('aria-hidden')).toBe('true');
+
+        expect(thirdTab.active).toBe(true);
+        expect(thirdTab.getAttribute('slot')).toBe('tab-2');
+        expect(freshTabs.getActiveIndex()).toBe(2);
+        expect(freshTabs.getActiveTab()).toBe(thirdTab);
+        expect(headingsAfterThird?.[2].classList.contains('active')).toBe(true);
+        expect(headingsAfterThird?.[2].getAttribute('aria-selected')).toBe('true');
+        expect(panelsAfterThird?.[2].classList.contains('active')).toBe(true);
+        expect(panelsAfterThird?.[2].hasAttribute('aria-hidden')).toBe(false);
+
+        expect(createStylesSpy).toHaveBeenCalledTimes(1);
+        createStylesSpy.mockRestore();
+      });
+
+      test('addTab falls back to render when called before connectedCallback', () => {
+        const unmountedTabs = new CKTabs();
+        const addedTab = unmountedTabs.addTab('Pre-mount', '<p>Content</p>', true);
+
+        expect(addedTab.active).toBe(true);
+        expect(addedTab.getAttribute('slot')).toBe('tab-0');
+        expect(unmountedTabs.shadowRoot?.querySelectorAll('.tab-heading').length).toBe(1);
+        expect(unmountedTabs.shadowRoot?.querySelectorAll('.panel').length).toBe(1);
+        expect(unmountedTabs.getActiveIndex()).toBe(0);
+      });
+
+      test('addTab escapes HTML labels via textContent without detached div allocations', () => {
+        const freshTabs = new CKTabs();
+        const createStylesSpy = jest.spyOn(freshTabs as any, 'createStyles');
+        document.body.appendChild(freshTabs);
+
+        const createdDivs: HTMLElement[] = [];
+        const origCreateElement = document.createElement.bind(document);
+        const createElementSpy = jest
+          .spyOn(document, 'createElement')
+          .mockImplementation((tagName: string, options?: ElementCreationOptions) => {
+            const el = origCreateElement(tagName, options);
+            if (tagName.toLowerCase() === 'div') {
+              createdDivs.push(el);
+            }
+            return el;
+          });
+
+        for (let i = 0; i < 20; i++) {
+          freshTabs.addTab(`<script>tab-${i}</script>`, `<p>Content ${i}</p>`);
+        }
+
+        createElementSpy.mockRestore();
+
+        const detachedDivs = createdDivs.filter((div) => !div.isConnected);
+        expect(detachedDivs.length).toBe(0);
+        expect(createStylesSpy).toHaveBeenCalledTimes(1);
+
+        const headings = freshTabs.shadowRoot?.querySelectorAll('.tab-heading');
+        const panels = freshTabs.shadowRoot?.querySelectorAll('.panel');
+        expect(headings?.length).toBe(20);
+        expect(panels?.length).toBe(20);
+        expect(headings?.[0].innerHTML).toContain('&lt;script&gt;tab-0&lt;/script&gt;');
+        expect(headings?.[0].innerHTML).not.toContain('<script>');
+        expect(headings?.[19].id).toBe('tab-19');
+        expect(headings?.[19].getAttribute('data-index')).toBe('19');
+        expect(headings?.[19].getAttribute('aria-controls')).toBe('panel-19');
+        expect(panels?.[19].id).toBe('panel-19');
+        expect(panels?.[19].getAttribute('aria-labelledby')).toBe('tab-19');
+        expect(panels?.[19].querySelector('slot')?.getAttribute('name')).toBe('tab-19');
+
+        createStylesSpy.mockRestore();
+      });
+
+      test('removeTab preserves untouched nodes, reindexes trailing attributes, and maintains active state', () => {
+        const freshTabs = new CKTabs();
+        document.body.appendChild(freshTabs);
+
+        const tab0 = freshTabs.addTab('Tab 0', '<p>0</p>');
+        const tab1 = freshTabs.addTab('Tab 1', '<p>1</p>');
+        const tab2 = freshTabs.addTab('Tab 2', '<p>2</p>');
+        const tab3 = freshTabs.addTab('Tab 3', '<p>3</p>');
+
+        // Activate tab 2
+        freshTabs.activateTab(2);
+        const heading0 = freshTabs.shadowRoot?.getElementById('tab-0');
+        const heading2 = freshTabs.shadowRoot?.getElementById('tab-2');
+        const heading3 = freshTabs.shadowRoot?.getElementById('tab-3');
+        const panel0 = freshTabs.shadowRoot?.getElementById('panel-0');
+        const panel2 = freshTabs.shadowRoot?.getElementById('panel-2');
+        const panel3 = freshTabs.shadowRoot?.getElementById('panel-3');
+
+        // 1. Remove non-active tab BEFORE active tab (index 1 < 2)
+        expect(freshTabs.removeTab(1)).toBe(true);
+        expect(freshTabs.getActiveIndex()).toBe(1);
+        expect(freshTabs.getActiveTab()).toBe(tab2);
+        expect(tab2.active).toBe(true);
+
+        // Node identities preserved
+        const headingsAfter1 = freshTabs.shadowRoot?.querySelectorAll('.tab-heading');
+        const panelsAfter1 = freshTabs.shadowRoot?.querySelectorAll('.panel');
+        expect(headingsAfter1?.[0]).toBe(heading0);
+        expect(headingsAfter1?.[1]).toBe(heading2);
+        expect(headingsAfter1?.[2]).toBe(heading3);
+        expect(panelsAfter1?.[0]).toBe(panel0);
+        expect(panelsAfter1?.[1]).toBe(panel2);
+        expect(panelsAfter1?.[2]).toBe(panel3);
+
+        // Trailing slots & ARIA reindexed
+        expect(tab0.getAttribute('slot')).toBe('tab-0');
+        expect(tab2.getAttribute('slot')).toBe('tab-1');
+        expect(tab3.getAttribute('slot')).toBe('tab-2');
+        expect(heading2?.id).toBe('tab-1');
+        expect(heading2?.getAttribute('data-index')).toBe('1');
+        expect(heading2?.getAttribute('aria-controls')).toBe('panel-1');
+        expect(panel2?.id).toBe('panel-1');
+        expect(panel2?.getAttribute('aria-labelledby')).toBe('tab-1');
+        expect(panel2?.querySelector('slot')?.getAttribute('name')).toBe('tab-1');
+        expect(heading3?.id).toBe('tab-2');
+        expect(panel3?.id).toBe('panel-2');
+        expect(panel3?.querySelector('slot')?.getAttribute('name')).toBe('tab-2');
+
+        // 2. Remove non-active tab AFTER active tab (index 2 > 1)
+        expect(freshTabs.removeTab(2)).toBe(true);
+        expect(freshTabs.getActiveIndex()).toBe(1);
+        expect(freshTabs.getActiveTab()).toBe(tab2);
+        expect(freshTabs.shadowRoot?.querySelectorAll('.tab-heading').length).toBe(2);
+
+        // 3. Remove active tab (index 1) -> activates index 0 synchronously
+        expect(freshTabs.removeTab(1)).toBe(true);
+        expect(freshTabs.getActiveIndex()).toBe(0);
+        expect(freshTabs.getActiveTab()).toBe(tab0);
+        expect(tab0.active).toBe(true);
+        expect(heading0?.classList.contains('active')).toBe(true);
+        expect(heading0?.getAttribute('aria-selected')).toBe('true');
+        expect(panel0?.classList.contains('active')).toBe(true);
+        expect(panel0?.hasAttribute('aria-hidden')).toBe(false);
+
+        // 4. Remove last remaining tab (index 0)
+        expect(freshTabs.removeTab(0)).toBe(true);
+        expect(freshTabs.getActiveIndex()).toBe(0);
+        expect(freshTabs.getActiveTab()).toBeUndefined();
+        expect(freshTabs.shadowRoot?.querySelectorAll('.tab-heading').length).toBe(0);
+        expect(freshTabs.shadowRoot?.querySelectorAll('.panel').length).toBe(0);
+
+        // Subsequent addTab on now-empty container activates index 0
+        const readded = freshTabs.addTab('Readded', '<p>Back</p>');
+        expect(readded.active).toBe(true);
+        expect(freshTabs.getActiveIndex()).toBe(0);
+        expect(freshTabs.getActiveTab()).toBe(readded);
+      });
+    });
+
     describe('Content and Slotting', () => {
       test('should assign slot names to tabs correctly', () => {
         const tab1 = document.createElement('ck-tab') as CKTab;

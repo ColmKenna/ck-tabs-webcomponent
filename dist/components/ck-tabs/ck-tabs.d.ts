@@ -28,12 +28,23 @@ export declare class CKTabs extends HTMLElement {
     private shadow;
     private currentActiveIndex;
     private styleSheet?;
+    private stylesApplied;
+    private fallbackStyleElement;
+    private headingsContainer;
     constructor();
     connectedCallback(): void;
     /**
      * Creates and applies styles using Constructable Stylesheet Pattern with fallback
      */
     private createStyles;
+    /**
+     * Creates a tab heading button element directly without HTML string parsing
+     */
+    private createTabHeadingElement;
+    /**
+     * Creates a tab panel element directly without HTML string parsing
+     */
+    private createPanelElement;
     /**
      * Renders the tab component with all tabs and panels
      */
@@ -46,10 +57,6 @@ export declare class CKTabs extends HTMLElement {
      * Sets the active tab by index
      */
     private setActiveTab;
-    /**
-     * Escapes HTML to prevent XSS
-     */
-    private escapeHtml;
     /**
      * Gets the currently active tab element
      */
