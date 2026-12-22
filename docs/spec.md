@@ -30,6 +30,9 @@ The CK-Tabs component provides a standardized, accessible tabbed interface for o
   - WHEN component initializes THEN first tab is active by default
   - WHEN a tab has 'active' attribute THEN that tab is initially active
   - WHEN active tab changes THEN previous tab becomes inactive
+  - WHEN 'active' is set on another tab THEN that tab becomes active
+  - WHEN the active tab is removed or disabled THEN the closest enabled tab becomes active
+  - WHEN a tab is disabled THEN it cannot be activated
 
 ### 2.2 User Interaction
 
@@ -49,6 +52,8 @@ The CK-Tabs component provides a standardized, accessible tabbed interface for o
   - WHEN user presses End THEN last tab is activated
   - WHEN at last tab and Arrow Right pressed THEN wrap to first tab
   - WHEN at first tab and Arrow Left pressed THEN wrap to last tab
+  - WHEN a disabled tab is next THEN it is skipped
+  - WHEN user presses Tab THEN focus moves to the active tab only, then on to the content
 
 #### FR-006: Touch Interaction
 - **Requirement**: The component SHALL support touch interactions on mobile devices
@@ -64,6 +69,8 @@ The CK-Tabs component provides a standardized, accessible tabbed interface for o
   - WHEN tab content changes THEN component updates without re-initialization
   - WHEN tabs are added dynamically THEN component renders new tabs
   - WHEN tabs are removed dynamically THEN component adjusts layout
+  - WHEN a tab's label changes THEN its header updates
+  - WHEN there are no tabs THEN the `empty` slot is shown
 
 #### FR-008: Content Overflow
 - **Requirement**: The component SHALL handle content overflow gracefully
@@ -88,7 +95,7 @@ interface CKTabs extends HTMLElement {
   activateTab(index: number): void;
   getActiveTab(): CKTab | undefined;
   getActiveIndex(): number;
-  addTab(label: string, content: string, active?: boolean): CKTab;
+  addTab(label: string, content: string | Node, active?: boolean): CKTab;
   removeTab(index: number): boolean;
 }
 ```
@@ -104,6 +111,10 @@ interface TabChangeEvent extends CustomEvent {
   };
 }
 
+// Cancelable; fired before a click or key press changes the active tab
+interface BeforeTabChangeEvent extends TabChangeEvent {}
+
+// Deprecated: use TabChangeEvent
 interface TabSelectedEvent extends CustomEvent {
   detail: {
     selectedIndex: number;
@@ -119,17 +130,21 @@ interface TabSelectedEvent extends CustomEvent {
 
 **Tag Name**: `ck-tab`
 **Extends**: `HTMLElement`
-**Shadow DOM**: No
+**Shadow DOM**: Yes (mode: 'open'), projecting its content
 
 **Attributes**:
 - `label` (string): Display text for tab header
 - `active` (boolean): Whether tab is currently active
+- `disabled` (boolean): Whether tab is disabled
+- `name` (string): Links the tab to its `label-<name>` slot in `ck-tabs`
 
 **Properties**:
 ```typescript
 interface CKTab extends HTMLElement {
   label: string;
   active: boolean;
+  disabled: boolean;
+  name: string;
 }
 ```
 
@@ -156,6 +171,13 @@ interface CKTab extends HTMLElement {
 - `--scrollbar-track`: Scrollbar track color
 - `--scrollbar-thumb`: Scrollbar thumb color
 
+### 3.3 Slots of `<ck-tabs>`
+- `label-<name>`: Rich label for the tab with that name
+- `empty`: Shown while there are no tabs
+
+### 3.4 Shadow Parts of `<ck-tabs>`
+- `tablist`, `tab`, `tab-active`, `panel`, `panel-content`
+
 ## 4. Accessibility Requirements
 
 ### 4.1 WCAG 2.1 AA Compliance
@@ -172,7 +194,7 @@ interface CKTab extends HTMLElement {
 
 #### ACC-003: Focus Management
 - **Requirement**: Focus indicators MUST be visible and logical
-- **Implementation**: CSS focus styles, logical tab order
+- **Implementation**: CSS focus styles, roving tabindex
 - **Testing**: Verify focus visibility at 3:1 contrast ratio
 
 #### ACC-004: Color Contrast
@@ -217,13 +239,13 @@ interface CKTab extends HTMLElement {
 ## 6. Security Requirements
 
 ### 6.1 XSS Prevention
-- **Requirement**: All user content MUST be sanitized
-- **Implementation**: HTML escaping for tab labels
+- **Requirement**: Tab labels MUST be rendered as text
+- **Implementation**: `textContent` for labels. HTML strings passed to `addTab()` are not sanitized; callers pass a node for untrusted content
 - **Testing**: XSS payload injection tests
 
 ### 6.2 CSP Compliance
 - **Requirement**: Component MUST work with strict CSP
-- **Implementation**: No inline styles or scripts
+- **Implementation**: No inline scripts; constructable stylesheets. The `<style>` fallback for older browsers needs `style-src 'unsafe-inline'`
 - **Testing**: CSP violation monitoring
 
 ## 7. Browser Compatibility
@@ -261,7 +283,7 @@ interface CKTab extends HTMLElement {
 
 ### 9.2 Integration Testing
 - **Scope**: Component interaction with DOM
-- **Framework**: Testing Library
+- **Framework**: Jest with JSDOM
 - **Coverage**: User interaction scenarios
 
 ### 9.3 Accessibility Testing
@@ -289,7 +311,6 @@ interface CKTab extends HTMLElement {
 ## 11. Non-Goals
 
 ### 11.1 Explicitly Excluded Features
-- **Nested Tabs**: Tabs within tabs not supported
 - **Drag & Drop**: Tab reordering not included
 - **Server-Side Rendering**: Not currently supported
 - **Animation Framework**: Basic transitions only

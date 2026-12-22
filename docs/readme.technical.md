@@ -15,7 +15,7 @@ The CK-Tabs component is built using modern Web Components standards with a focu
 The component uses a composition pattern where individual `ck-tab` elements are composed within a `ck-tabs` container. This provides flexibility in content structure while maintaining centralized state management.
 
 #### Shadow DOM Encapsulation
-The container uses Shadow DOM with `mode: 'open'` to provide style isolation while allowing for inspection and debugging. The tab elements themselves do not use Shadow DOM, allowing their content to inherit parent styles naturally.
+Both elements use Shadow DOM with `mode: 'open'`. The container renders the tab headers and panels; each `ck-tab` only projects its content, which stays in the light DOM and is styled by the page.
 
 #### Event-Driven Architecture
 State changes are communicated through custom events, enabling loose coupling between the component and consuming applications.
@@ -28,28 +28,7 @@ The component implements the **Constructable Stylesheet Pattern** for optimal pe
 
 #### Implementation Strategy
 
-```typescript
-private createStyles(): string {
-  const cssText = `/* CSS content */`;
-  
-  // Try modern Constructable Stylesheets
-  if ('replaceSync' in CSSStyleSheet.prototype) {
-    try {
-      if (!this.styleSheet) {
-        this.styleSheet = new CSSStyleSheet();
-      }
-      this.styleSheet.replaceSync(cssText);
-      this.shadow.adoptedStyleSheets = [this.styleSheet];
-      return '';
-    } catch (error) {
-      console.warn('Constructable Stylesheets not supported, falling back');
-    }
-  }
-  
-  // Fallback for Safari and legacy browsers
-  return `<style>${cssText}</style>`;
-}
-```
+`applyStyles()` in `ck-tabs.styles.ts` creates one `CSSStyleSheet` per stylesheet, shares it between all instances through `adoptedStyleSheets`, and falls back to a `<style>` element where constructable stylesheets are not supported.
 
 #### Benefits of Constructable Stylesheets
 
@@ -101,91 +80,58 @@ The component uses Shadow DOM for:
 - **Style isolation**: Prevents external CSS from affecting internal structure
 - **DOM encapsulation**: Hides implementation details
 - **Performance**: Scoped style calculations
-- **Security**: Prevents external script access to internal DOM
+- **Customization**: `part` attributes expose the pieces that hosts may restyle
 
 ### Content Projection with Slots
 
-```typescript
-// Dynamic slot assignment
-tabs.forEach((tab, index) => {
-  tab.setAttribute('slot', `tab-${index}`);
-});
-```
+Each `ck-tab` is assigned to a slot in its panel by position:
 
-Content is projected using named slots to maintain semantic structure:
 ```html
-<div class="panel-content">
-  <slot name="tab-${index}"></slot>
+<div class="panel-content" part="panel-content">
+  <slot name="tab-0"></slot>
 </div>
 ```
+
+Headers contain a `label-<name>` slot whose fallback content is the `label` text.
+
+### Following the Light DOM
+
+The `ck-tab` children are the source of truth. A `MutationObserver` watches the direct children and their `label`, `name`, `active` and `disabled` attributes, and `sync()` updates the shadow DOM to match:
+
+- Existing headers and panels are reused, so focus and scroll position survive.
+- The observer is disconnected with the element. Changes made while disconnected are picked up on reconnection.
+- Public methods first apply changes that the observer has not delivered yet, so they never return stale state.
+- Only direct children are used, so nested `ck-tabs` keep their own tabs.
 
 ## Event System
 
 ### Custom Event Design
 
-The component dispatches two primary events with rich detail objects:
+| Event | Cancelable | When |
+|-------|------------|------|
+| `before-tab-change` | Yes | Before a click or key press changes the active tab |
+| `tab-change` | No | After the active tab changes, whatever caused it |
+| `tab-selected` | No | Deprecated; together with `tab-change` |
 
-#### `tab-change` Event
-```typescript
-this.dispatchEvent(new CustomEvent('tab-change', {
-  detail: {
-    activeIndex: number,
-    activeTab: CKTab,
-    previousActiveIndex: number,
-    previousActiveTab: CKTab
-  },
-  bubbles: true
-}));
-```
-
-#### `tab-selected` Event
-```typescript
-this.dispatchEvent(new CustomEvent('tab-selected', {
-  detail: {
-    selectedIndex: number,
-    selectedTab: CKTab,
-    tabLabel: string,
-    tabElement: CKTabs,
-    timestamp: number
-  },
-  bubbles: true
-}));
-```
+The detail types are exported from the package as `TabChangeEventDetail` and `TabSelectedEventDetail`.
 
 ### Event Propagation Strategy
 
-- **Bubbling**: Events bubble to allow ancestor elements to listen
-- **Rich Details**: Comprehensive context for event handlers
-- **Timing**: Events fired after DOM updates complete
-- **Consistency**: Predictable event order and timing
+- **Bubbling and composed**: Events reach ancestors, including outside an enclosing shadow root
+- **Timing**: Events fire after DOM updates complete
+- **No redundant events**: Selecting the active tab again fires nothing
 
 ## Performance Optimizations
 
 ### Rendering Optimizations
 
-#### Minimal DOM Manipulation
-```typescript
-// Efficient state updates - only change what's necessary
-headings.forEach(h => h.classList.remove('active'));
-panels.forEach(p => p.classList.remove('active'));
-
-if (headings[index]) headings[index].classList.add('active');
-if (panels[index]) panels[index].classList.add('active');
-```
-
-#### Batch Attribute Updates
-```typescript
-// ARIA attributes updated together
-headings[index].setAttribute('aria-selected', 'true');
-panels[index].removeAttribute('aria-hidden');
-```
+Headers and panels are created once per `ck-tab` and then only updated, moved or removed.
 
 ### Memory Management
 
 #### Event Listener Cleanup
-- Single event delegation on shadow root
-- No need for individual listener cleanup
-- Automatic garbage collection when component is removed
+- Event delegation on the tab list, attached once in the constructor
+- The mutation observer is disconnected in `disconnectedCallback()`
 
 #### StyleSheet Reuse
 - Single CSSStyleSheet instance per component type
@@ -194,38 +140,20 @@ panels[index].removeAttribute('aria-hidden');
 
 ### Bundle Size Optimization
 
-The component is designed for tree shaking:
-```typescript
-// Named exports enable tree shaking
-export { CKTab, CKTabs };
-
-// Conditional registration prevents duplicate definitions
-if (!customElements.get('ck-tab')) {
-  customElements.define('ck-tab', CKTab);
-}
-```
+The package has no runtime dependencies. Importing it registers the elements, so it is marked with `"sideEffects": true` to stop bundlers from dropping the import.
 
 ## Security Measures
 
 ### XSS Prevention
 
-#### Content Sanitization
-```typescript
-private escapeHtml(text: string): string {
-  const div = document.createElement('div');
-  div.textContent = text;
-  return div.innerHTML;
-}
-```
+Labels are set with `textContent`, so markup in them is never parsed.
 
-All user-provided content is automatically escaped before rendering.
+Tab content is the page's own DOM. The one exception is a string passed to `addTab()`, which is parsed as HTML **without sanitization**. Pass a `Node` for anything that includes untrusted data.
 
 #### CSP Compatibility
 
-The component is fully compatible with Content Security Policy:
-- No inline styles (uses Constructable Stylesheets or scoped `<style>`)
-- No `eval()` or similar unsafe practices
-- No external resource loading
+- No `eval()`, inline scripts or external resource loading
+- Constructable stylesheets work under a strict policy. The `<style>` fallback for older browsers needs `style-src 'unsafe-inline'`
 
 ### Safe External Resource Handling
 
@@ -258,22 +186,13 @@ The component implements the [WAI-ARIA Tabs Pattern](https://www.w3.org/WAI/ARIA
 
 ### Keyboard Navigation Implementation
 
-```typescript
-switch (keyEvent.key) {
-  case 'ArrowLeft':
-  case 'ArrowUp':
-    // Previous tab with wrapping
-    const prevIndex = index > 0 ? index - 1 : tabs.length - 1;
-    this.setActiveTab(prevIndex);
-    break;
-  // ... other cases
-}
-```
+`getKeyTarget()` maps a key to a position among the enabled tabs, wrapping at both ends. Key presses with a modifier are left to the browser.
 
 ### Focus Management
 
 - **Roving Tabindex**: Only active tab is in tab order
-- **Focus Visibility**: Clear focus indicators via CSS
+- **Focus Visibility**: The indicator switches to `--text-light` on the active tab, where `--focus-color` lacks contrast
+- **Focus follows selection**: Activating a tab moves focus only if it was already in the tab row
 - **Logical Order**: Tab order matches visual order
 
 ## Testing Strategy
@@ -285,25 +204,13 @@ The testing strategy uses Jest with JSDOM for comprehensive coverage:
 #### Test Categories
 1. **Unit Tests**: Individual component behavior
 2. **Integration Tests**: Component interaction
-3. **Accessibility Tests**: WCAG compliance
-4. **Performance Tests**: Speed and memory benchmarks
+3. **Accessibility Tests**: ARIA attributes, keyboard and focus
 
-#### Mock Strategy
-```typescript
-// Custom element registry mock
-class MockCustomElementRegistry {
-  private elements = new Map<string, CustomElementConstructor>();
-  
-  define(name: string, constructor: CustomElementConstructor) {
-    this.elements.set(name, constructor);
-  }
-}
-```
+`tests/setup.ts` registers the elements and cleans up after each test; `tests/helpers.ts` has the shared fixtures. JSDOM has no layout, so check visual changes in the demo.
 
 #### Coverage Requirements
 - **Unit Tests**: > 90% line coverage
 - **Accessibility**: Full WCAG 2.1 AA compliance
-- **Performance**: Defined benchmarks for key operations
 
 ## Browser Compatibility Strategy
 
@@ -360,10 +267,10 @@ export default {
 
 ### Development Server
 
-Hot reload during development:
+During development:
 ```bash
-npm run dev # Starts rollup in watch mode
-npm run serve # Starts HTTP server
+npm run dev # Rebuilds on change
+npm run serve # Builds and opens the demo
 ```
 
 ### Quality Assurance
@@ -413,8 +320,7 @@ class EnhancedTabs extends CKTabs {
 
 1. **Maximum Tabs**: Recommended limit of 50 tabs for optimal performance
 2. **Content Size**: Large content may affect scrolling performance
-3. **Nested Tabs**: Component doesn't support nested tab structures
-4. **SSR**: Server-side rendering not currently supported
+3. **SSR**: Server-side rendering not currently supported
 
 ### Future Improvements
 

@@ -1,373 +1,476 @@
+import { applyStyles, tabsStyles, tabStyles } from './ck-tabs.styles.js';
+
+/**
+ * Event detail for `tab-change` and `before-tab-change`
+ */
+export interface TabChangeEventDetail {
+  /** Index of the newly active tab */
+  activeIndex: number;
+  /** The newly active tab element */
+  activeTab: CKTab;
+  /** Index the previously active tab had before the change */
+  previousActiveIndex: number;
+  /** The previously active tab element, which may have been removed */
+  previousActiveTab: CKTab;
+}
+
+/**
+ * Event detail for `tab-selected`
+ *
+ * @deprecated Listen for `tab-change` instead.
+ */
+export interface TabSelectedEventDetail {
+  /** Index of the selected tab */
+  selectedIndex: number;
+  /** The selected tab element */
+  selectedTab: CKTab;
+  /** Label text of the selected tab */
+  tabLabel: string;
+  /** The tabs container element */
+  tabElement: CKTabs;
+  /** Timestamp when the tab was selected */
+  timestamp: number;
+}
+
+/** Fired after the active tab changes */
+export type TabChangeEvent = CustomEvent<TabChangeEventDetail>;
+
+/** Fired before a click or key press changes the active tab; cancelable */
+export type BeforeTabChangeEvent = CustomEvent<TabChangeEventDetail>;
+
+/**
+ * Fired after the active tab changes
+ *
+ * @deprecated Listen for `tab-change` instead.
+ */
+export type TabSelectedEvent = CustomEvent<TabSelectedEventDetail>;
+
+declare global {
+  interface HTMLElementTagNameMap {
+    'ck-tab': CKTab;
+    'ck-tabs': CKTabs;
+  }
+
+  interface HTMLElementEventMap {
+    'before-tab-change': BeforeTabChangeEvent;
+    'tab-change': TabChangeEvent;
+    'tab-selected': TabSelectedEvent;
+  }
+}
+
+/** Attributes of ck-tab that affect how ck-tabs renders it */
+const OBSERVED_TAB_ATTRIBUTES = ['label', 'name', 'active', 'disabled'];
+
+/** Width of the neighbouring tab kept visible when scrolling a tab into view */
+const NEIGHBOUR_PEEK = 40;
+
+/** The shadow DOM elements that represent one ck-tab */
+interface TabView {
+  heading: HTMLButtonElement;
+  labelSlot: HTMLSlotElement;
+  panel: HTMLDivElement;
+  contentSlot: HTMLSlotElement;
+}
+
 /**
  * Individual tab element that holds tab content and label
  */
 export class CKTab extends HTMLElement {
   constructor() {
     super();
-  }
-
-  connectedCallback() {
-    // Tab content is handled by the parent ck-tabs component
+    const shadow = this.attachShadow({ mode: 'open' });
+    shadow.append(document.createElement('slot'));
+    applyStyles(shadow, tabStyles);
   }
 
   /**
-   * Gets the label text for this tab
+   * The label text for this tab
    */
   get label(): string {
     return this.getAttribute('label') || 'Tab';
   }
 
-  /**
-   * Sets the label text for this tab
-   */
   set label(value: string) {
     this.setAttribute('label', value);
   }
 
   /**
-   * Gets whether this tab is currently active
+   * Identifies this tab's rich label: an element with `slot="label-<name>"`
+   */
+  get name(): string {
+    return this.getAttribute('name') || '';
+  }
+
+  set name(value: string) {
+    this.setAttribute('name', value);
+  }
+
+  /**
+   * Whether this tab is currently active
    */
   get active(): boolean {
     return this.hasAttribute('active');
   }
 
-  /**
-   * Sets whether this tab is currently active
-   */
   set active(value: boolean) {
-    if (value) {
-      this.setAttribute('active', '');
-    } else {
-      this.removeAttribute('active');
-    }
+    this.toggleAttribute('active', value);
+  }
+
+  /**
+   * Whether this tab is disabled and cannot be activated
+   */
+  get disabled(): boolean {
+    return this.hasAttribute('disabled');
+  }
+
+  set disabled(value: boolean) {
+    this.toggleAttribute('disabled', value);
   }
 }
 
 /**
  * Container element that manages tab state and presentation
+ *
+ * The child ck-tab elements are the source of truth: adding, removing,
+ * reordering or changing them updates the component.
  */
 export class CKTabs extends HTMLElement {
-  private shadow: ShadowRoot;
-  private currentActiveIndex: number = 0;
-  private styleSheet?: CSSStyleSheet;
+  private readonly shadow: ShadowRoot;
+  private readonly tabList: HTMLDivElement;
+  private readonly panels: HTMLDivElement;
+  private readonly emptySlot: HTMLSlotElement;
+  private readonly views = new Map<CKTab, TabView>();
+  private readonly observer = new MutationObserver((records) => this.sync(records));
+  private tabs: CKTab[] = [];
+  private activeTab?: CKTab;
 
   constructor() {
     super();
     this.shadow = this.attachShadow({ mode: 'open' });
+
+    this.tabList = document.createElement('div');
+    this.tabList.className = 'tab-headings';
+    this.tabList.setAttribute('role', 'tablist');
+    this.tabList.setAttribute('part', 'tablist');
+
+    this.panels = document.createElement('div');
+    this.panels.className = 'panels';
+
+    this.emptySlot = document.createElement('slot');
+    this.emptySlot.name = 'empty';
+
+    this.shadow.append(this.tabList, this.panels, this.emptySlot);
+    applyStyles(this.shadow, tabsStyles);
+
+    this.tabList.addEventListener('click', (event) => this.handleClick(event));
+    this.tabList.addEventListener('keydown', (event) => this.handleKeydown(event));
   }
 
   connectedCallback() {
-    this.render();
-    this.setupEventListeners();
+    // Children from innerHTML or a cloned template are upgraded after their parent
+    customElements.upgrade(this);
+    this.sync(this.observer.takeRecords());
+    this.scrollActiveHeadingIntoView();
+  }
+
+  disconnectedCallback() {
+    this.observer.disconnect();
+  }
+
+  // Public API methods
+
+  /**
+   * Gets the currently active tab element
+   */
+  getActiveTab(): CKTab | undefined {
+    this.flush();
+    return this.activeTab;
   }
 
   /**
-   * Creates and applies styles using Constructable Stylesheet Pattern with fallback
+   * Gets the index of the currently active tab, or -1 if there is none
    */
-  private createStyles(): string {
-    const cssText = `
-      :host {
-        display: flex;
-        flex-direction: column;
-        box-sizing: border-box;
-        background: var(--tab-bg, #ffffff);
-        border: 1px solid var(--tab-border, #e0e0e0);
-        border-radius: 8px;
-        width: 100%;
-        margin: 0 auto;
-        overflow: hidden;
-        font-family: var(--tab-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
-      }
+  getActiveIndex(): number {
+    this.flush();
+    return this.indexOf(this.activeTab);
+  }
 
-      /* Stacked vertically by default; becomes a scrollable row from 600px */
-      .tab-headings {
-        display: flex;
-        flex-direction: column;
-        flex: none;
-        width: 100%;
-        background: var(--tab-bg, #ffffff);
-      }
+  /**
+   * Activates a tab by index. Ignored if the index is invalid or the tab is disabled.
+   */
+  activateTab(index: number): void {
+    this.flush();
+    const tab = this.tabs[index];
+    if (tab && !tab.disabled) this.select(tab);
+  }
 
-      .tab-heading {
-        width: 100%;
-        padding: 20px 30px;
-        background: var(--tab-bg, #ffffff);
-        cursor: pointer;
-        font-weight: bold;
-        font-size: 18px;
-        color: var(--tab-text, #333333);
-        transition: background 0.1s, color 0.1s;
-        border: none;
-        text-align: left;
-        font-family: inherit;
-        border-bottom: 1px solid var(--tab-border, #e0e0e0);
-      }
-
-      .tab-heading:hover {
-        background: var(--tab-hover-bg, #f5f5f5);
-      }
-
-      .tab-heading:active {
-        background: var(--primary-color, #007bff);
-        color: var(--text-light, #ffffff);
-      }
-
-      .tab-heading:focus {
-        outline: 2px solid var(--focus-color, #007bff);
-        outline-offset: -2px;
-      }
-
-      .tab-heading.active {
-        background: var(--primary-hover, #0056b3);
-        color: var(--text-light, #ffffff);
-        border-bottom: 3px solid var(--primary-color, #007bff);
-      }
-
-      .panel {
-        display: none;
-        background: var(--tab-content-bg, #ffffff);
-        flex: 1 1 auto;
-        width: 100%;
-        height: var(--tab-panel-height, auto);
-        min-height: 0;
-        overflow: hidden;
-        box-sizing: border-box;
-      }
-
-      .panel.active {
-        display: block;
-      }
-
-      .panel-content {
-        width: 100%;
-        height: 100%;
-        padding: 20px 30px 30px;
-        overflow-x: hidden;
-        overflow-y: auto;
-        color: var(--tab-content-text, #333333);
-        box-sizing: border-box;
-      }
-
-      .panel-content h1 {
-        margin: 0;
-        font-family: var(--heading-font-family, serif);
-        font-size: 36px;
-        color: var(--tab-content-text, #333333);
-      }
-
-      .panel-content p,
-      .panel-content ul {
-        margin-top: 20px;
-        margin-bottom: 0;
-        padding: 0;
-        font-size: 20px;
-        line-height: 1.5;
-        color: var(--tab-content-text, #333333);
-      }
-
-      .panel-content ul {
-        padding-left: 20px;
-      }
-
-      .panel-content li {
-        margin-bottom: 10px;
-      }
-
-      /* Custom scrollbar for panel content */
-      .panel-content::-webkit-scrollbar {
-        width: 8px;
-      }
-
-      .panel-content::-webkit-scrollbar-track {
-        background: var(--scrollbar-track, #f1f1f1);
-        border-radius: 4px;
-      }
-
-      .panel-content::-webkit-scrollbar-thumb {
-        background: var(--scrollbar-thumb, #c1c1c1);
-        border-radius: 4px;
-      }
-
-      .panel-content::-webkit-scrollbar-thumb:hover {
-        background: var(--primary-hover, #0056b3);
-      }
-
-      /* Responsive design for desktop */
-      @media (min-width: 600px) {
-        /*
-         * Edge shadows show that more tabs are available. The first two layers
-         * scroll with the tabs and cover the shadows at either end of the row.
-         */
-        .tab-headings {
-          flex-direction: row;
-          overflow-x: auto;
-          overflow-y: hidden;
-          border-bottom: 1px solid var(--tab-border, #e0e0e0);
-          background:
-            linear-gradient(var(--tab-bg, #ffffff), var(--tab-bg, #ffffff)) left / 24px 100% no-repeat local,
-            linear-gradient(var(--tab-bg, #ffffff), var(--tab-bg, #ffffff)) right / 24px 100% no-repeat local,
-            linear-gradient(to right, rgba(0, 0, 0, 0.3), transparent) left / 16px 100% no-repeat scroll,
-            linear-gradient(to left, rgba(0, 0, 0, 0.3), transparent) right / 16px 100% no-repeat scroll,
-            var(--tab-bg, #ffffff);
-        }
-
-        /* Styled so the scrollbar stays visible where overlay scrollbars auto-hide */
-        .tab-headings::-webkit-scrollbar {
-          height: 8px;
-        }
-
-        .tab-headings::-webkit-scrollbar-track {
-          background: var(--scrollbar-track, #f1f1f1);
-        }
-
-        .tab-headings::-webkit-scrollbar-thumb {
-          background: var(--scrollbar-thumb, #c1c1c1);
-          border-radius: 4px;
-        }
-
-        .tab-heading {
-          flex: none;
-          width: auto;
-          white-space: nowrap;
-          background: transparent;
-          border-bottom: none;
-          border-radius: 8px 8px 0 0;
-        }
-
-        .tab-heading:hover {
-          background: var(--tab-hover-bg, #f5f5f5);
-        }
-
-        .tab-heading.active {
-          background: var(--primary-hover, #0056b3);
-          color: var(--text-light, #ffffff);
-          border-bottom: 3px solid var(--primary-color, #007bff);
-        }
-
-        .panel {
-          order: 99;
-          border-bottom-left-radius: 8px;
-          border-bottom-right-radius: 8px;
-        }
-      }
-
-      /* High contrast mode support */
-      @media (prefers-contrast: high) {
-        :host {
-          border: 2px solid;
-        }
-        
-        .tab-heading {
-          border: 1px solid;
-        }
-      }
-
-      /* Reduced motion support */
-      @media (prefers-reduced-motion: reduce) {
-        .tab-heading {
-          transition: none;
-        }
-      }
-    `;
-
-    // Try to use Constructable Stylesheet Pattern for modern browsers
-    if ('replaceSync' in CSSStyleSheet.prototype) {
-      try {
-        if (!this.styleSheet) {
-          this.styleSheet = new CSSStyleSheet();
-        }
-        this.styleSheet.replaceSync(cssText);
-        this.shadow.adoptedStyleSheets = [this.styleSheet];
-        return '';
-      } catch (error) {
-        console.warn('Constructable Stylesheets not supported, falling back to style element');
-      }
+  /**
+   * Adds a new tab programmatically
+   *
+   * @param content A node, or a string that is parsed as HTML. Strings are not
+   * sanitized, so pass a node when the content includes untrusted data.
+   */
+  addTab(label: string, content: string | Node, active: boolean = false): CKTab {
+    const tab = document.createElement('ck-tab');
+    tab.label = label;
+    tab.active = active;
+    if (typeof content === 'string') {
+      tab.innerHTML = content;
+    } else {
+      tab.append(content);
     }
 
-    // Fallback for Safari and older browsers
-    return `<style>${cssText}</style>`;
+    this.append(tab);
+    this.flush();
+    return tab;
   }
 
   /**
-   * Renders the tab component with all tabs and panels
+   * Removes a tab by index. Removing the active tab activates its neighbour.
    */
-  private render(): void {
-    const tabs = Array.from(this.querySelectorAll('ck-tab')) as CKTab[];
-    let activeIndex = tabs.findIndex((tab) => tab.active);
-    if (activeIndex === -1) activeIndex = 0;
-    this.currentActiveIndex = activeIndex;
+  removeTab(index: number): boolean {
+    this.flush();
+    const tab = this.tabs[index];
+    if (!tab) return false;
 
-    // Update the active state on all tab elements
-    tabs.forEach((tab, index) => {
-      tab.active = index === activeIndex;
-    });
+    tab.remove();
+    this.flush();
+    return true;
+  }
 
-    const styleElement = this.createStyles();
+  // Keeping up with the light DOM
 
-    const headingsHtml = tabs
-      .map(
-        (tab, index) => `
-      <button 
-        class="tab-heading ${index === activeIndex ? 'active' : ''}" 
-        data-index="${index}"
-        role="tab"
-        aria-selected="${index === activeIndex}"
-        aria-controls="panel-${index}"
-        id="tab-${index}"
-        type="button"
-      >
-        ${this.escapeHtml(tab.label)}
-      </button>
-      `
-      )
-      .join('');
-
-    const panelsHtml = tabs
-      .map(
-        (tab, index) => `
-      <div 
-        class="panel ${index === activeIndex ? 'active' : ''}"
-        role="tabpanel"
-        aria-labelledby="tab-${index}"
-        id="panel-${index}"
-        ${index !== activeIndex ? 'aria-hidden="true"' : ''}
-      >
-        <div class="panel-content">
-        <slot name="tab-${index}"></slot>
-        </div>
-      </div>
-      `
-      )
-      .join('');
-
-    this.shadow.innerHTML = `
-      ${styleElement}
-      <div class="tab-headings" role="tablist">${headingsHtml}</div>
-      ${panelsHtml}
-    `;
-
-    // Assign slot names to tabs
-    tabs.forEach((tab, index) => {
-      tab.setAttribute('slot', `tab-${index}`);
-    });
-
-    this.scrollHeadingIntoView(activeIndex);
+  /**
+   * Applies DOM changes that the observer has not delivered yet. Nothing is
+   * observed while disconnected, so the children are always re-read then.
+   */
+  private flush(): void {
+    const records = this.observer.takeRecords();
+    if (records.length > 0 || !this.isConnected) this.sync(records);
   }
 
   /**
-   * Scrolls the tab row so the given heading is fully visible, leaving part of
+   * Brings the shadow DOM and the active tab in line with the child ck-tab elements
+   */
+  private sync(records: MutationRecord[]): void {
+    const previousIndex = this.indexOf(this.activeTab);
+
+    // Direct children only: deeper ck-tab elements belong to nested ck-tabs
+    this.tabs = Array.from(this.children).filter(isTab);
+    this.syncViews();
+    this.select(this.resolveActiveTab(records, previousIndex), previousIndex);
+  }
+
+  /**
+   * Creates, removes and orders the shadow DOM elements, reusing existing ones
+   * so that focus and scroll position survive
+   */
+  private syncViews(): void {
+    this.views.forEach((view, tab) => {
+      if (this.tabs.includes(tab)) return;
+      view.heading.remove();
+      view.panel.remove();
+      this.views.delete(tab);
+    });
+
+    this.tabs.forEach((tab, index) => {
+      let view = this.views.get(tab);
+      if (!view) {
+        view = createView();
+        this.views.set(tab, view);
+      }
+      placeAt(this.tabList, view.heading, index);
+      placeAt(this.panels, view.panel, index);
+    });
+
+    const isEmpty = this.tabs.length === 0;
+    this.tabList.hidden = isEmpty;
+    this.panels.hidden = isEmpty;
+    this.emptySlot.hidden = !isEmpty;
+  }
+
+  /**
+   * Decides which tab is active: one newly marked active, else the current one,
+   * else the closest enabled tab to where the current one was
+   */
+  private resolveActiveTab(records: MutationRecord[], previousIndex: number): CKTab | undefined {
+    const enabled = this.tabs.filter((tab) => !tab.disabled);
+    const requested = enabled.filter((tab) => tab.active && tab !== this.activeTab);
+
+    if (requested.length > 0) {
+      const latest = [...records]
+        .reverse()
+        .flatMap((record) => [record.target, ...Array.from(record.addedNodes).reverse()])
+        .find((node) => requested.includes(node as CKTab));
+      return (latest as CKTab | undefined) ?? requested[0];
+    }
+
+    if (this.activeTab && enabled.includes(this.activeTab)) return this.activeTab;
+
+    return enabled.find((tab) => this.indexOf(tab) >= previousIndex) ?? enabled[enabled.length - 1];
+  }
+
+  /**
+   * Makes a tab active, updates every tab to match, and announces any change
+   */
+  private select(tab: CKTab | undefined, previousIndex = this.indexOf(this.activeTab)): void {
+    const previousTab = this.activeTab;
+    this.activeTab = tab;
+
+    this.tabs.forEach((each, index) => this.updateTab(each, index));
+    this.observe();
+
+    if (!tab || tab === previousTab) return;
+
+    this.moveFocusToActiveHeading();
+    this.scrollActiveHeadingIntoView();
+    if (previousTab) this.announceChange(tab, previousTab, previousIndex);
+  }
+
+  /**
+   * Updates a tab and its shadow DOM elements to match the current state
+   */
+  private updateTab(tab: CKTab, index: number): void {
+    const { heading, labelSlot, panel, contentSlot } = this.viewOf(tab);
+    const isActive = tab === this.activeTab;
+
+    tab.active = isActive;
+    tab.slot = contentSlot.name = `tab-${index}`;
+
+    labelSlot.name = `label-${tab.name || index}`;
+    if (labelSlot.textContent !== tab.label) labelSlot.textContent = tab.label;
+
+    heading.id = `tab-${index}`;
+    heading.dataset.index = String(index);
+    heading.disabled = tab.disabled;
+    heading.tabIndex = isActive ? 0 : -1;
+    heading.classList.toggle('active', isActive);
+    heading.setAttribute('part', isActive ? 'tab tab-active' : 'tab');
+    heading.setAttribute('aria-selected', String(isActive));
+    heading.setAttribute('aria-controls', `panel-${index}`);
+
+    panel.id = `panel-${index}`;
+    panel.classList.toggle('active', isActive);
+    panel.setAttribute('aria-labelledby', `tab-${index}`);
+    if (isActive) {
+      panel.removeAttribute('aria-hidden');
+    } else {
+      panel.setAttribute('aria-hidden', 'true');
+    }
+  }
+
+  /**
+   * Observes the current children, discarding records of the component's own updates
+   */
+  private observe(): void {
+    this.observer.disconnect();
+    if (!this.isConnected) return;
+
+    this.observer.observe(this, { childList: true });
+    this.tabs.forEach((tab) =>
+      this.observer.observe(tab, { attributes: true, attributeFilter: OBSERVED_TAB_ATTRIBUTES })
+    );
+  }
+
+  // User interaction
+
+  private handleClick(event: MouseEvent): void {
+    const tab = this.tabFromEvent(event);
+    if (tab) this.requestSelect(tab);
+  }
+
+  private handleKeydown(event: KeyboardEvent): void {
+    // Leave shortcuts such as Alt+ArrowLeft (browser back) alone
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+
+    const tab = this.tabFromEvent(event);
+    if (!tab) return;
+
+    const enabled = this.tabs.filter((each) => !each.disabled);
+    const target = getKeyTarget(event.key, enabled.indexOf(tab), enabled.length);
+    if (target === undefined) return;
+
+    event.preventDefault();
+    this.requestSelect(enabled[target]);
+  }
+
+  /**
+   * Finds the tab whose heading an event came from, including from label content
+   */
+  private tabFromEvent(event: Event): CKTab | undefined {
+    this.flush();
+    const path = event.composedPath();
+    return this.tabs.find((tab) => path.includes(this.viewOf(tab).heading));
+  }
+
+  /**
+   * Activates a tab on behalf of the user, unless a listener prevents it
+   */
+  private requestSelect(tab: CKTab): void {
+    if (tab.disabled || tab === this.activeTab || !this.activeTab) return;
+
+    const detail = this.changeDetail(tab, this.activeTab, this.indexOf(this.activeTab));
+    if (this.emit('before-tab-change', detail, true)) this.select(tab);
+  }
+
+  private announceChange(tab: CKTab, previousTab: CKTab, previousIndex: number): void {
+    const detail = this.changeDetail(tab, previousTab, previousIndex);
+    this.emit('tab-change', detail);
+    this.emit<TabSelectedEventDetail>('tab-selected', {
+      selectedIndex: detail.activeIndex,
+      selectedTab: tab,
+      tabLabel: tab.label,
+      tabElement: this,
+      timestamp: Date.now(),
+    });
+  }
+
+  private changeDetail(
+    activeTab: CKTab,
+    previousActiveTab: CKTab,
+    previousActiveIndex: number
+  ): TabChangeEventDetail {
+    return {
+      activeIndex: this.indexOf(activeTab),
+      activeTab,
+      previousActiveIndex,
+      previousActiveTab,
+    };
+  }
+
+  /**
+   * Dispatches an event that can be heard outside any enclosing shadow root
+   *
+   * @returns false if the event was cancelled
+   */
+  private emit<T>(type: string, detail: T, cancelable = false): boolean {
+    return this.dispatchEvent(
+      new CustomEvent<T>(type, { detail, cancelable, bubbles: true, composed: true })
+    );
+  }
+
+  /**
+   * Keeps focus on the active heading if the user is already in the tab row
+   */
+  private moveFocusToActiveHeading(): void {
+    const focused = this.shadow.activeElement;
+    if (this.activeTab && focused && this.tabList.contains(focused)) {
+      this.viewOf(this.activeTab).heading.focus();
+    }
+  }
+
+  /**
+   * Scrolls the tab row so the active heading is fully visible, leaving part of
    * the neighbouring tab showing. Only the row moves, never the page.
    */
-  private scrollHeadingIntoView(index: number): void {
-    const list = this.shadow.querySelector('.tab-headings');
-    const heading = this.shadow.querySelectorAll('.tab-heading')[index];
-    if (!list || !heading || list.scrollWidth <= list.clientWidth) return;
+  private scrollActiveHeadingIntoView(): void {
+    const list = this.tabList;
+    if (!this.activeTab || list.scrollWidth <= list.clientWidth) return;
 
-    const neighbourPeek = 40;
     const listRect = list.getBoundingClientRect();
-    const headingRect = heading.getBoundingClientRect();
-    const overflowLeft = headingRect.left - neighbourPeek - listRect.left;
-    const overflowRight = headingRect.right + neighbourPeek - listRect.right;
+    const headingRect = this.viewOf(this.activeTab).heading.getBoundingClientRect();
+    const overflowLeft = headingRect.left - NEIGHBOUR_PEEK - listRect.left;
+    const overflowRight = headingRect.right + NEIGHBOUR_PEEK - listRect.right;
 
     if (overflowLeft < 0) {
       list.scrollLeft += overflowLeft;
@@ -377,197 +480,62 @@ export class CKTabs extends HTMLElement {
     }
   }
 
-  /**
-   * Sets up event listeners for tab interaction
-   */
-  private setupEventListeners(): void {
-    this.shadow.addEventListener('click', (e) => {
-      const target = e.target as HTMLElement;
-      if (target.classList.contains('tab-heading')) {
-        const index = parseInt(target.dataset.index || '0');
-        this.setActiveTab(index);
-      }
-    });
-
-    // Keyboard navigation support
-    this.shadow.addEventListener('keydown', (e) => {
-      const keyEvent = e as KeyboardEvent;
-      const target = keyEvent.target as HTMLElement;
-      if (target.classList.contains('tab-heading')) {
-        const index = parseInt(target.dataset.index || '0');
-        const tabs = this.shadow.querySelectorAll('.tab-heading');
-
-        switch (keyEvent.key) {
-          case 'ArrowLeft':
-          case 'ArrowUp': {
-            keyEvent.preventDefault();
-            const prevIndex = index > 0 ? index - 1 : tabs.length - 1;
-            (tabs[prevIndex] as HTMLElement).focus();
-            this.setActiveTab(prevIndex);
-            break;
-          }
-          case 'ArrowRight':
-          case 'ArrowDown': {
-            keyEvent.preventDefault();
-            const nextIndex = index < tabs.length - 1 ? index + 1 : 0;
-            (tabs[nextIndex] as HTMLElement).focus();
-            this.setActiveTab(nextIndex);
-            break;
-          }
-          case 'Home': {
-            keyEvent.preventDefault();
-            (tabs[0] as HTMLElement).focus();
-            this.setActiveTab(0);
-            break;
-          }
-          case 'End': {
-            keyEvent.preventDefault();
-            (tabs[tabs.length - 1] as HTMLElement).focus();
-            this.setActiveTab(tabs.length - 1);
-            break;
-          }
-        }
-      }
-    });
+  private indexOf(tab: CKTab | undefined): number {
+    return tab ? this.tabs.indexOf(tab) : -1;
   }
 
-  /**
-   * Sets the active tab by index
-   */
-  private setActiveTab(index: number): void {
-    const tabs = this.querySelectorAll('ck-tab') as NodeListOf<CKTab>;
-    const headings = this.shadow.querySelectorAll('.tab-heading');
-    const panels = this.shadow.querySelectorAll('.panel');
-
-    const previousActiveIndex = this.currentActiveIndex;
-
-    // Remove active state from all elements
-    headings.forEach((h) => {
-      h.classList.remove('active');
-      h.setAttribute('aria-selected', 'false');
-    });
-    panels.forEach((p) => {
-      p.classList.remove('active');
-      p.setAttribute('aria-hidden', 'true');
-    });
-    tabs.forEach((t) => t.removeAttribute('active'));
-
-    // Set active state for selected elements
-    if (headings[index]) {
-      headings[index].classList.add('active');
-      headings[index].setAttribute('aria-selected', 'true');
-    }
-    if (panels[index]) {
-      panels[index].classList.add('active');
-      panels[index].removeAttribute('aria-hidden');
-    }
-    if (tabs[index]) {
-      tabs[index].setAttribute('active', '');
-    }
-
-    this.currentActiveIndex = index;
-    this.scrollHeadingIntoView(index);
-
-    // Dispatch custom events
-    this.dispatchEvent(
-      new CustomEvent('tab-change', {
-        detail: {
-          activeIndex: index,
-          activeTab: tabs[index],
-          previousActiveIndex,
-          previousActiveTab: tabs[previousActiveIndex],
-        },
-        bubbles: true,
-      })
-    );
-
-    this.dispatchEvent(
-      new CustomEvent('tab-selected', {
-        detail: {
-          selectedIndex: index,
-          selectedTab: tabs[index],
-          tabLabel: tabs[index] ? tabs[index].label : '',
-          tabElement: this,
-          timestamp: Date.now(),
-        },
-        bubbles: true,
-      })
-    );
+  private viewOf(tab: CKTab): TabView {
+    return this.views.get(tab) as TabView;
   }
+}
 
-  /**
-   * Escapes HTML to prevent XSS
-   */
-  private escapeHtml(text: string): string {
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
-  }
+function isTab(element: Element): element is CKTab {
+  return element.localName === 'ck-tab';
+}
 
-  // Public API methods
+function createView(): TabView {
+  const heading = document.createElement('button');
+  heading.type = 'button';
+  heading.className = 'tab-heading';
+  heading.setAttribute('role', 'tab');
+  const labelSlot = document.createElement('slot');
+  heading.append(labelSlot);
 
-  /**
-   * Gets the currently active tab element
-   */
-  getActiveTab(): CKTab | undefined {
-    const tabs = this.querySelectorAll('ck-tab') as NodeListOf<CKTab>;
-    return tabs[this.currentActiveIndex];
-  }
+  const panel = document.createElement('div');
+  panel.className = 'panel';
+  panel.setAttribute('role', 'tabpanel');
+  panel.setAttribute('part', 'panel');
+  const content = document.createElement('div');
+  content.className = 'panel-content';
+  content.setAttribute('part', 'panel-content');
+  const contentSlot = document.createElement('slot');
+  content.append(contentSlot);
+  panel.append(content);
 
-  /**
-   * Gets the index of the currently active tab
-   */
-  getActiveIndex(): number {
-    return this.currentActiveIndex;
-  }
+  return { heading, labelSlot, panel, contentSlot };
+}
 
-  /**
-   * Activates a tab by index
-   */
-  activateTab(index: number): void {
-    const tabs = this.querySelectorAll('ck-tab');
-    if (index >= 0 && index < tabs.length) {
-      this.setActiveTab(index);
-    }
-  }
+/** Inserts an element at an index, without touching it if it is already there */
+function placeAt(parent: Element, element: Element, index: number): void {
+  const current = parent.children[index];
+  if (current !== element) parent.insertBefore(element, current ?? null);
+}
 
-  /**
-   * Adds a new tab programmatically
-   */
-  addTab(label: string, content: string, active: boolean = false): CKTab {
-    const tab = document.createElement('ck-tab') as CKTab;
-    tab.label = label;
-    tab.innerHTML = content;
-
-    if (active) {
-      // Deactivate all existing tabs first
-      const existingTabs = Array.from(this.querySelectorAll('ck-tab')) as CKTab[];
-      existingTabs.forEach((existingTab) => {
-        existingTab.active = false;
-      });
-      tab.active = true;
-    }
-
-    this.appendChild(tab);
-    this.render();
-    return tab;
-  }
-
-  /**
-   * Removes a tab by index
-   */
-  removeTab(index: number): boolean {
-    const tabs = this.querySelectorAll('ck-tab');
-    if (index >= 0 && index < tabs.length) {
-      tabs[index].remove();
-      // If we removed the active tab, activate the first available tab
-      if (index === this.currentActiveIndex && tabs.length > 1) {
-        this.currentActiveIndex = Math.min(index, tabs.length - 2);
-      }
-      this.render();
-      return true;
-    }
-    return false;
+/** Gets the position a key press moves to, wrapping at both ends */
+function getKeyTarget(key: string, position: number, count: number): number | undefined {
+  switch (key) {
+    case 'ArrowLeft':
+    case 'ArrowUp':
+      return (position - 1 + count) % count;
+    case 'ArrowRight':
+    case 'ArrowDown':
+      return (position + 1) % count;
+    case 'Home':
+      return 0;
+    case 'End':
+      return count - 1;
+    default:
+      return undefined;
   }
 }
 

@@ -185,7 +185,7 @@ document.getElementById('tabs').addEventListener('tab-change', (e) => {
    
    // After - Set via HTML attributes
    // <ck-tab label="Tab 3" active>...</ck-tab>
-   // Disabled tabs not directly supported - use CSS
+   // <ck-tab label="Tab 2" disabled>...</ck-tab>
    ```
 
 ### From React Tabs
@@ -234,9 +234,9 @@ function MyTabs() {
   return <ck-tabs ref={tabsRef}>...</ck-tabs>;
   ```
 
-- Handle events with `onTab-change`:
+- React 19 and later can listen to events directly. The name after `on` must match exactly:
   ```jsx
-  <ck-tabs onTab-change={(e) => console.log(e.detail)}>
+  <ck-tabs ontab-change={(e) => console.log(e.detail)}>
     ...
   </ck-tabs>
   ```
@@ -260,7 +260,7 @@ function MyTabs() {
    
    // v1.0+
    tabs.addEventListener('tab-change', handler);
-   tabs.addEventListener('tab-selected', handler);
+   tabs.addEventListener('tab-selected', handler); // since deprecated: use tab-change
    ```
 
 2. **Update CSS Custom Properties**:

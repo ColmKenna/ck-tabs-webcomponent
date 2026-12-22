@@ -20,6 +20,8 @@ module.exports = {
     }]
   },
   moduleNameMapper: {
-    '^@/(.*)$': '<rootDir>/src/$1'
+    '^@/(.*)$': '<rootDir>/src/$1',
+    // TypeScript sources import each other with the .js extension of the output
+    '^(\\.{1,2}/.*)\\.js$': '$1'
   }
 };

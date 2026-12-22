@@ -6,7 +6,7 @@ Thank you for your interest in contributing to this web component library! This 
 
 ### Prerequisites
 
-- Node.js 16+ 
+- Node.js 22.13+
 - npm or yarn
 - Git
 - GitHub account with access to GitHub Packages
@@ -102,7 +102,7 @@ export { MyNewComponent } from './components/my-new-component/my-new-component.c
 import './components/my-new-component/my-new-component.component';
 ```
 
-4. Add demo to `dist/index.html`
+4. Add a demo to `examples/demo.html`
 
 ## 🛠 Development Workflow
 
@@ -114,13 +114,14 @@ git checkout -b feature/my-new-component
 2. Make your changes
 3. Build and test:
 ```bash
-npm run build
+npm run lint
+npm test
 npm run serve
 ```
 
 4. Commit your changes:
 ```bash
-git add .
+git add <files you changed>
 git commit -m "feat: add my new component"
 ```
 

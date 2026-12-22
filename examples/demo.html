@@ -55,7 +55,8 @@
             color: #2d3748;
         }
 
-        .demo-section p {
+        /* Only the page's own paragraphs, so that tab content keeps its theme colours */
+        .demo-section > p {
             margin-bottom: 1.5rem;
             color: #666;
         }
@@ -127,6 +128,19 @@
             margin: 1rem 0;
         }
 
+        .api-status {
+            min-height: 1.6em;
+            font-weight: 600;
+        }
+
+        .badge {
+            background: #c53030;
+            color: white;
+            border-radius: 999px;
+            padding: 0 0.5em;
+            font-size: 0.8em;
+        }
+
         /* Theme Variables */
         :root {
             --tab-bg: #ffffff;
@@ -152,7 +166,8 @@
             --tab-text: #e2e8f0;
             --tab-hover-bg: #4a5568;
             --primary-color: #63b3ed;
-            --primary-hover: #3182ce;
+            --primary-hover: #2b6cb0;
+            --focus-color: #63b3ed;
             --tab-content-bg: #1a202c;
             --tab-content-text: #e2e8f0;
             --scrollbar-track: #2d3748;
@@ -163,7 +178,7 @@
         .theme-forest {
             --tab-bg: #f0f8f0;
             --tab-border: #68d391;
-            --tab-text: #2f855a;
+            --tab-text: #276749;
             --tab-hover-bg: #e6fffa;
             --primary-color: #38a169;
             --primary-hover: #2f855a;
@@ -175,7 +190,7 @@
         .theme-sunset {
             --tab-bg: #fff5f5;
             --tab-border: #feb2b2;
-            --tab-text: #c53030;
+            --tab-text: #9b2c2c;
             --tab-hover-bg: #fed7d7;
             --primary-color: #e53e3e;
             --primary-hover: #c53030;
@@ -273,7 +288,8 @@
   &lt;ck-tab label="Tab 4"&gt;...&lt;/ck-tab&gt;
   &lt;ck-tab label="Tab 5"&gt;...&lt;/ck-tab&gt;
   &lt;ck-tab label="Tab 6"&gt;...&lt;/ck-tab&gt;
-  &lt;ck-tab label="Tab 7"&gt;...&lt;/ck-tab&gt;
+  &lt;!-- ... --&gt;
+  &lt;ck-tab label="Tab 11"&gt;...&lt;/ck-tab&gt;
 &lt;/ck-tabs&gt;</code></pre>
             </div>
         </div>
@@ -328,6 +344,10 @@
     &lt;h1&gt;Key Features&lt;/h1&gt;
     &lt;p&gt;Feature descriptions...&lt;/p&gt;
   &lt;/ck-tab&gt;
+  &lt;ck-tab label="Getting Started"&gt;
+    &lt;h1&gt;Quick Start&lt;/h1&gt;
+    &lt;p&gt;Installation steps...&lt;/p&gt;
+  &lt;/ck-tab&gt;
 &lt;/ck-tabs&gt;</code></pre>
             </div>
         </div>
@@ -335,7 +355,7 @@
         <!-- Theme Demonstration -->
         <div class="demo-section">
             <h2>🎨 Theme Demonstration</h2>
-            <p>Experience different themes by selecting from the dropdown below. Themes change instantly using CSS custom properties.</p>
+            <p>Pick a theme to restyle the tabs below. Each theme is a class that sets CSS custom properties on one <code>&lt;ck-tabs&gt;</code> element.</p>
             
             <div class="theme-selector">
                 <label for="theme-select">Choose Theme:</label>
@@ -371,14 +391,19 @@
             </ck-tabs>
 
             <div class="code-example">
-                <pre><code>/* Dark Theme Example */
-:root {
+                <pre><code>/* &lt;ck-tabs class="theme-dark"&gt; */
+.theme-dark {
   --tab-bg: #2d3748;
   --tab-border: #4a5568;
   --tab-text: #e2e8f0;
+  --tab-hover-bg: #4a5568;
   --primary-color: #63b3ed;
+  --primary-hover: #2b6cb0;
+  --focus-color: #63b3ed;
   --tab-content-bg: #1a202c;
   --tab-content-text: #e2e8f0;
+  --scrollbar-track: #2d3748;
+  --scrollbar-thumb: #4a5568;
 }</code></pre>
             </div>
         </div>
@@ -397,12 +422,12 @@
                 <ck-tab label="Tab 2">
                     <h1>Dynamic Tab 2</h1>
                     <p>This tab demonstrates dynamic content updates and API interaction.</p>
-                    <p>Click count: <span id="click-count">0</span></p>
                 </ck-tab>
                 <ck-tab label="Tab 3">
                     <h1>Interactive Tab 3</h1>
                     <p>This tab shows how to handle user interactions within tab content.</p>
-                    <button onclick="showAlert()">Click Me!</button>
+                    <button type="button" onclick="countClick()">Click Me!</button>
+                    <p>Click count: <span id="click-count">0</span></p>
                 </ck-tab>
             </ck-tabs>
 
@@ -414,10 +439,11 @@
                 <button onclick="removeLastTab()">Remove Last Tab</button>
                 <button onclick="getTabInfo()">Get Active Tab Info</button>
             </div>
+            <div class="api-status" id="api-status" role="status"></div>
 
             <div class="code-example">
                 <pre><code>// API Usage Examples
-const tabs = document.querySelector('ck-tabs');
+const tabs = document.querySelector('#api-tabs');
 
 // Activate specific tab
 tabs.activateTab(1);
@@ -426,18 +452,59 @@ tabs.activateTab(1);
 const activeTab = tabs.getActiveTab();
 const activeIndex = tabs.getActiveIndex();
 
-// Add new tab
-const newTab = tabs.addTab('New Tab', '&lt;p&gt;New content&lt;/p&gt;');
+// Add new tab. Strings are parsed as HTML, so only pass trusted ones...
+tabs.addTab('New Tab', '&lt;p&gt;New content&lt;/p&gt;');
 
-// Remove tab
-tabs.removeTab(2);</code></pre>
+// ...and pass a node for anything else
+tabs.addTab('Comment', document.createTextNode(untrustedText));
+
+// Remove the last tab
+tabs.removeTab(tabs.querySelectorAll('ck-tab').length - 1);</code></pre>
+            </div>
+        </div>
+
+        <!-- Application Features -->
+        <div class="demo-section">
+            <h2>🧰 Disabled Tabs, Rich Labels and Empty State</h2>
+            <p>Disabled tabs are skipped, labels can hold markup, and a container without tabs can show a message.</p>
+
+            <ck-tabs id="feature-tabs">
+                <span slot="label-inbox">Inbox <span class="badge">3</span></span>
+                <ck-tab name="inbox" label="Inbox" active>
+                    <h1>Inbox</h1>
+                    <p>This label comes from the element with <code>slot="label-inbox"</code>.</p>
+                </ck-tab>
+                <ck-tab label="Archive" disabled>
+                    <h1>Archive</h1>
+                </ck-tab>
+                <ck-tab label="Sent">
+                    <h1>Sent</h1>
+                    <p>The arrow keys jump straight here, past the disabled tab.</p>
+                </ck-tab>
+            </ck-tabs>
+            <br>
+            <ck-tabs id="empty-tabs">
+                <p slot="empty" style="padding: 1rem">No tabs are open.</p>
+            </ck-tabs>
+
+            <div class="code-example">
+                <pre><code>&lt;ck-tabs&gt;
+  &lt;span slot="label-inbox"&gt;Inbox &lt;span class="badge"&gt;3&lt;/span&gt;&lt;/span&gt;
+  &lt;ck-tab name="inbox" label="Inbox" active&gt;...&lt;/ck-tab&gt;
+  &lt;ck-tab label="Archive" disabled&gt;...&lt;/ck-tab&gt;
+  &lt;ck-tab label="Sent"&gt;...&lt;/ck-tab&gt;
+&lt;/ck-tabs&gt;
+
+&lt;ck-tabs&gt;
+  &lt;p slot="empty"&gt;No tabs are open.&lt;/p&gt;
+&lt;/ck-tabs&gt;</code></pre>
             </div>
         </div>
 
         <!-- Event Handling -->
         <div class="demo-section">
             <h2>📡 Event Handling</h2>
-            <p>Monitor tab events in real-time. Switch tabs below to see events in the console.</p>
+            <p>Monitor tab events in real-time. Switch tabs below to see events in the log.</p>
 
             <ck-tabs id="event-tabs">
                 <ck-tab label="Event Tab 1" active>
@@ -452,26 +519,32 @@ tabs.removeTab(2);</code></pre>
                         <li><strong>activeIndex</strong> - Index of the newly active tab</li>
                         <li><strong>activeTab</strong> - Reference to the active tab element</li>
                         <li><strong>previousActiveIndex</strong> - Previous active tab index</li>
-                        <li><strong>timestamp</strong> - When the event occurred</li>
+                        <li><strong>previousActiveTab</strong> - Reference to the previous tab element</li>
                     </ul>
                 </ck-tab>
                 <ck-tab label="Event Tab 3">
                     <h1>Event Types</h1>
-                    <p>CK-Tabs dispatches two main events:</p>
+                    <p>CK-Tabs dispatches these events:</p>
                     <ul>
-                        <li><strong>tab-change</strong> - Fired when active tab changes</li>
-                        <li><strong>tab-selected</strong> - Fired when a tab is selected</li>
+                        <li><strong>before-tab-change</strong> - Fired before a click or key press changes the active tab; call <code>preventDefault()</code> to stop it</li>
+                        <li><strong>tab-change</strong> - Fired after the active tab changes</li>
+                        <li><strong>tab-selected</strong> - Deprecated; fired together with tab-change</li>
                     </ul>
-                    <p>Both events bubble up the DOM tree for flexible event handling.</p>
+                    <p>All events bubble, including out of shadow roots.</p>
                 </ck-tab>
             </ck-tabs>
 
             <div class="event-log" id="event-log">
-                Event console initialized. Switch tabs to see events...
+                <div>Event log ready. Switch tabs to see events...</div>
             </div>
 
             <div class="code-example">
-                <pre><code>// Event Handling
+                <pre><code>const tabs = document.querySelector('#event-tabs');
+
+tabs.addEventListener('before-tab-change', (e) => {
+  // e.preventDefault() keeps the current tab
+});
+
 tabs.addEventListener('tab-change', (e) => {
   console.log('Tab changed:', e.detail);
   // {
@@ -479,16 +552,6 @@ tabs.addEventListener('tab-change', (e) => {
   //   activeTab: CKTab,
   //   previousActiveIndex: 0,
   //   previousActiveTab: CKTab
-  // }
-});
-
-tabs.addEventListener('tab-selected', (e) => {
-  console.log('Tab selected:', e.detail);
-  // {
-  //   selectedIndex: 1,
-  //   selectedTab: CKTab,
-  //   tabLabel: 'Tab Name',
-  //   timestamp: 1640995200000
   // }
 });</code></pre>
             </div>
@@ -597,17 +660,12 @@ tabs.addEventListener('tab-selected', (e) => {
         const themedTabs = document.getElementById('themed-tabs');
 
         themeSelect.addEventListener('change', (e) => {
-            // Remove all theme classes
-            document.body.classList.remove('theme-dark', 'theme-forest', 'theme-sunset');
-            
-            // Add selected theme class
-            if (e.target.value) {
-                document.body.classList.add(e.target.value);
-            }
+            themedTabs.className = e.target.value;
         });
 
         // API demonstration functions
         const apiTabs = document.getElementById('api-tabs');
+        const apiStatus = document.getElementById('api-status');
         let clickCount = 0;
         let tabCounter = 4;
 
@@ -628,20 +686,19 @@ tabs.addEventListener('tab-selected', (e) => {
             if (tabs.length > 1) {
                 apiTabs.removeTab(tabs.length - 1);
             } else {
-                alert('Cannot remove the last tab!');
+                apiStatus.textContent = 'Cannot remove the last tab.';
             }
         }
 
         function getTabInfo() {
             const activeTab = apiTabs.getActiveTab();
             const activeIndex = apiTabs.getActiveIndex();
-            alert(`Active Tab: "${activeTab.label}" (Index: ${activeIndex})`);
+            apiStatus.textContent = `Active tab: "${activeTab.label}" (index ${activeIndex})`;
         }
 
-        function showAlert() {
+        function countClick() {
             clickCount++;
             document.getElementById('click-count').textContent = clickCount;
-            alert(`Button clicked ${clickCount} times!`);
         }
 
         // Update time in Tab 1
@@ -660,7 +717,9 @@ tabs.addEventListener('tab-selected', (e) => {
 
         function logEvent(message) {
             const timestamp = new Date().toLocaleTimeString();
-            eventLog.innerHTML += `\n[${timestamp}] ${message}`;
+            const line = document.createElement('div');
+            line.textContent = `[${timestamp}] ${message}`;
+            eventLog.append(line);
             eventLog.scrollTop = eventLog.scrollHeight;
         }
 

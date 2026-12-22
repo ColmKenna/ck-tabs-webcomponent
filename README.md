@@ -52,7 +52,7 @@ import '@colmkenna/ck-tabs';
 - **🎨 Theming System**: Extensive CSS custom properties for styling
 - **📱 Responsive Design**: Mobile-first design with responsive breakpoints
 - **⚡ Performance**: Constructable Stylesheets for optimal performance
-- **🔒 Security**: XSS prevention with automatic content sanitization
+- **🔒 Security**: Labels are always rendered as text (see [Security](#-security) for content)
 - **🌐 Browser Support**: Modern browsers with graceful fallbacks
 
 ## 📖 API Documentation
@@ -67,16 +67,35 @@ The main container that manages tab state and presentation.
 |--------|------------|---------|-------------|
 | `activateTab(index)` | `index: number` | `void` | Activates tab by index |
 | `getActiveTab()` | - | `CKTab \| undefined` | Returns currently active tab element |
-| `getActiveIndex()` | - | `number` | Returns index of active tab |
-| `addTab(label, content, active?)` | `label: string, content: string, active?: boolean` | `CKTab` | Adds new tab programmatically |
-| `removeTab(index)` | `index: number` | `boolean` | Removes tab by index |
+| `getActiveIndex()` | - | `number` | Returns index of active tab, or `-1` if there is none |
+| `addTab(label, content, active?)` | `label: string, content: string \| Node, active?: boolean` | `CKTab` | Adds new tab programmatically. Strings are parsed as HTML; see [Security](#-security) |
+| `removeTab(index)` | `index: number` | `boolean` | Removes tab by index. Removing the active tab activates its neighbour |
 
 #### Events
 
 | Event | Detail | Description |
 |-------|--------|-------------|
-| `tab-change` | `{ activeIndex, activeTab, previousActiveIndex, previousActiveTab }` | Fired when active tab changes |
-| `tab-selected` | `{ selectedIndex, selectedTab, tabLabel, tabElement, timestamp }` | Fired when tab is selected |
+| `before-tab-change` | `{ activeIndex, activeTab, previousActiveIndex, previousActiveTab }` | Fired before a click or key press changes the active tab. Call `preventDefault()` to stop it |
+| `tab-change` | `{ activeIndex, activeTab, previousActiveIndex, previousActiveTab }` | Fired after the active tab changes, whatever caused it |
+| `tab-selected` | `{ selectedIndex, selectedTab, tabLabel, tabElement, timestamp }` | **Deprecated**: fired together with `tab-change`; use that instead |
+
+All events bubble and cross shadow roots. With nested `<ck-tabs>`, check `event.target` to see which one changed.
+
+#### Slots
+
+| Slot | Description |
+|------|-------------|
+| `label-<name>` | Rich label for the `<ck-tab>` with that `name`. Avoid interactive content, as the label is inside a button |
+| `empty` | Shown while there are no tabs |
+
+```html
+<ck-tabs>
+  <span slot="label-inbox">Inbox <span class="badge">3</span></span>
+  <ck-tab name="inbox" label="Inbox">...</ck-tab>
+  <ck-tab label="Archive" disabled>...</ck-tab>
+  <p slot="empty">No tabs are open.</p>
+</ck-tabs>
+```
 
 #### Example Usage
 
@@ -95,6 +114,23 @@ tabs.addEventListener('tab-change', (e) => {
 });
 ```
 
+#### Dynamic Tabs
+
+The `<ck-tab>` children are the source of truth. Add, remove, reorder or change them with any DOM API or framework and the component follows, so there is nothing to refresh.
+
+#### Controlling the Selection
+
+To decide in your own code whether a tab may be activated, prevent the change and set `active` yourself:
+
+```javascript
+tabs.addEventListener('before-tab-change', async (e) => {
+  e.preventDefault();
+  if (await canLeave(e.detail.previousActiveTab)) {
+    e.detail.activeTab.active = true;
+  }
+});
+```
+
 ### `<ck-tab>` Individual Tab Element
 
 Individual tab elements that contain the label and content.
@@ -105,13 +141,17 @@ Individual tab elements that contain the label and content.
 |-----------|------|---------|-------------|
 | `label` | `string` | `"Tab"` | Display text for the tab header |
 | `active` | `boolean` | `false` | Whether this tab is currently active |
+| `disabled` | `boolean` | `false` | Whether this tab is disabled; it is skipped by clicks, keys and `activateTab()` |
+| `name` | `string` | - | Links the tab to its `label-<name>` slot |
 
 #### Properties
 
 | Property | Type | Description |
 |----------|------|-------------|
 | `label` | `string` | Gets/sets the tab label |
-| `active` | `boolean` | Gets/sets active state |
+| `active` | `boolean` | Gets/sets active state; setting it to `true` activates the tab |
+| `disabled` | `boolean` | Gets/sets disabled state |
+| `name` | `string` | Gets/sets the name used by the label slot |
 
 #### Example Usage
 
@@ -152,7 +192,27 @@ The component uses CSS custom properties for comprehensive theming support.
 | `--scrollbar-track` | `#f1f1f1` | Scrollbar track color |
 | `--scrollbar-thumb` | `#c1c1c1` | Scrollbar thumb color |
 | `--tab-font-family` | `system-ui, sans-serif` | Font family for tabs |
-| `--heading-font-family` | `serif` | Font family for content headings |
+| `--heading-font-family` | inherited | Font family for headings that are direct children of a `<ck-tab>` |
+
+### Shadow Parts
+
+For anything the properties don't cover, such as padding and radii, style the parts:
+
+| Part | Description |
+|------|-------------|
+| `tablist` | The row or stack of tab headers |
+| `tab` | Every tab header |
+| `tab-active` | The active tab header |
+| `panel` | A content panel |
+| `panel-content` | The padded, scrolling area in a panel |
+
+```css
+ck-tabs::part(tab) {
+  padding: 0.75rem 1rem;
+}
+```
+
+Tab content is regular page content: your page's own styles apply to it and win over the component's.
 
 ### Theme Examples
 
@@ -164,7 +224,8 @@ The component uses CSS custom properties for comprehensive theming support.
   --tab-text: #e2e8f0;
   --tab-hover-bg: #4a5568;
   --primary-color: #63b3ed;
-  --primary-hover: #3182ce;
+  --primary-hover: #2b6cb0;
+  --focus-color: #63b3ed;
   --tab-content-bg: #1a202c;
   --tab-content-text: #e2e8f0;
   --scrollbar-track: #2d3748;
@@ -177,7 +238,7 @@ The component uses CSS custom properties for comprehensive theming support.
 :root {
   --tab-bg: #f0f8f0;
   --tab-border: #68d391;
-  --tab-text: #2f855a;
+  --tab-text: #276749;
   --tab-hover-bg: #e6fffa;
   --primary-color: #38a169;
   --primary-hover: #2f855a;
@@ -224,12 +285,14 @@ function applyTheme(themeName) {
 
 | Key | Action |
 |-----|--------|
-| `Tab` | Move focus to tabs container |
+| `Tab` | Move focus to the active tab, then on to the content |
 | `Arrow Left/Up` | Previous tab |
 | `Arrow Right/Down` | Next tab |
 | `Home` | First tab |
 | `End` | Last tab |
 | `Enter/Space` | Activate focused tab |
+
+Arrow keys, `Home` and `End` activate the tab they move to and skip disabled tabs.
 
 ### ARIA Implementation
 
@@ -240,6 +303,16 @@ function applyTheme(themeName) {
 - `aria-controls` links tabs to panels
 - `aria-labelledby` links panels to tabs
 - `aria-hidden` manages panel visibility
+- `tabindex` keeps only the active tab in the tab order (roving tabindex)
+
+## 🔒 Security
+
+- **Labels** are always rendered as text.
+- **Content strings** passed to `addTab()` are parsed as HTML and are **not** sanitized. Pass a node when the content includes data you don't trust:
+
+```javascript
+tabs.addTab('Comment', document.createTextNode(untrustedText));
+```
 
 ## 🌐 Browser Support
 
@@ -294,13 +367,6 @@ if (!customElements.get('ck-tabs')) {
 }
 ```
 
-**Q: Content not updating**
-```javascript
-// Re-render after dynamic changes
-const tabs = document.querySelector('ck-tabs');
-tabs.connectedCallback(); // Force re-render
-```
-
 **Q: Keyboard navigation not working**
 ```html
 <!-- Ensure tab elements have proper structure -->
@@ -309,34 +375,50 @@ tabs.connectedCallback(); // Force re-render
 </ck-tabs>
 ```
 
-### Debug Mode
-
-Enable debug logging:
-```javascript
-window.CK_TABS_DEBUG = true;
-```
-
 ## 🤝 Contributing
 
 Contributions are welcome! Please read our [Contributing Guidelines](CONTRIBUTING.md) for details.
 
 ### Development Setup
 
+Requires Node.js 22.13 or later.
+
 ```bash
-# Clone repository
 git clone https://github.com/ColmKenna/ck-tabs-webcomponent.git
-
-# Install dependencies  
+cd ck-tabs-webcomponent
 npm install
+```
 
-# Start development server
-npm run dev
+| Script | Description |
+|--------|-------------|
+| `npm run serve` | Build, then open the demo at `localhost:8080/examples/demo.html` |
+| `npm run dev` | Rebuild `dist/` whenever a source file changes |
+| `npm run build` | Build `dist/` for production |
+| `npm test` | Run the tests |
+| `npm run lint` | Check code quality |
+| `npm run format` | Format the source and tests |
 
-# Run tests
-npm test
+### Project Structure
 
-# Build for production
-npm run build
+```
+├── src/
+│   ├── index.ts                  # Package entry point
+│   └── components/ck-tabs/
+│       ├── ck-tabs.ts            # Components and types
+│       └── ck-tabs.styles.ts     # Shadow DOM styles
+├── tests/                        # Jest tests
+├── examples/demo.html            # Interactive demo
+├── docs/                         # Specification and guides
+└── dist/                         # Build output (not in git)
+```
+
+### Releasing
+
+Pushing a version tag publishes the package to GitHub Packages through GitHub Actions:
+
+```bash
+npm version minor  # or patch, major
+git push --follow-tags
 ```
 
 ### Running Tests
@@ -372,6 +454,35 @@ MIT License - see [LICENSE](LICENSE) file for details.
 
 ## 📝 Changelog
 
+### Unreleased
+
+**Added**
+- Disabled tabs, rich label slots and an empty state slot
+- Cancelable `before-tab-change` event for controlled selection
+- `part` attributes, and `--tab-panel-height` for a fixed panel height
+- `addTab()` accepts a node as content
+- TypeScript types for the events and elements
+
+**Changed**
+- The component fills its container instead of 80% of it, and panels fit their content instead of being 450px high. To restore the old size: `ck-tabs { width: 80%; --tab-panel-height: 450px; }`
+- Changes to the `<ck-tab>` children, including setting `active`, are picked up automatically
+- Events cross shadow roots, and are no longer fired when the active tab is selected again
+- `tab-change` is also fired when removing or disabling the active tab, or adding an active one, activates another tab
+- `getActiveIndex()` returns `-1` instead of `0` when there is no active tab
+- Only the active tab is in the tab order
+
+**Deprecated**
+- `tab-selected`: use `tab-change`
+
+**Fixed**
+- Tabs stack vertically below 600px, and scroll with visible cues above that
+- Removing the active tab activates its neighbour instead of the first tab
+- Reconnecting an element no longer duplicates its event listeners
+- Nested `<ck-tabs>` no longer add their tabs to the outer one
+- The focus indicator is visible on the active tab
+- `--heading-font-family` is applied
+- Bundlers no longer drop the element registration
+
 ### v1.0.0
 - Initial release
 - Full WCAG 2.1 AA compliance
@@ -379,202 +490,3 @@ MIT License - see [LICENSE](LICENSE) file for details.
 - Comprehensive theming system
 - Complete keyboard navigation
 - TypeScript definitions included
-
-A simple greeting component with customizable name and color.
-
-```html
-<!-- Basic usage -->
-<hello-world></ck-tabs>
-
-<!-- With custom name -->
-<hello-world name="Developer"></ck-tabs>
-
-<!-- With custom name and color -->
-<hello-world name="Developer" color="#ff6b6b"></ck-tabs>
-```
-
-#### Attributes
-
-| Attribute | Type   | Default | Description                    |
-|-----------|--------|---------|--------------------------------|
-| `name`    | string | "World" | The name to display in the greeting |
-| `color`   | string | "#333"  | Text color for the message     |
-
-#### Properties
-
-The component also supports JavaScript property access:
-
-```javascript
-const ckTabs = document.querySelector('ck-tabs');
-helloWorld.name = 'New Name';
-ckTabs.color = '#blue';
-```
-
-## 🛠️ Development
-
-### Prerequisites
-
-- Node.js 16+ 
-- npm or yarn
-
-### Setup
-
-1. Clone the repository:
-```bash
-git clone https://github.com/ColmKenna/ck-tabs-webcomponent.git
-cd ck-tabs-webcomponent
-```
-
-2. Install dependencies:
-```bash
-npm install
-```
-
-3. Start development mode:
-```bash
-npm run dev
-```
-
-4. Serve the demo page:
-```bash
-npm run serve
-```
-
-### Available Scripts
-
-- `npm run build` - Build the library for production
-- `npm run dev` - Build in watch mode for development
-- `npm run serve` - Serve the dist folder on localhost:8080
-- `npm run clean` - Clean the dist folder
-
-### Project Structure
-
-```
-webcomponent-library/
-├── src/
-│   ├── components/
-│   │   └── hello-world/
-│   │       └── ck-tabs.component.ts
-│   └── index.ts
-├── dist/
-│   ├── index.html (demo page)
-│   ├── index.js (UMD build)
-│   ├── index.esm.js (ES module build)
-│   ├── index.min.js (minified UMD build)
-│   └── index.d.ts (TypeScript definitions)
-├── package.json
-├── rollup.config.js
-├── tsconfig.json
-└── README.md
-```
-
-## 📖 Creating New Components
-
-1. Create a new component file in `src/components/`:
-
-```typescript
-export class MyComponent extends HTMLElement {
-  constructor() {
-    super();
-    this.attachShadow({ mode: 'open' });
-  }
-
-  connectedCallback() {
-    this.render();
-  }
-
-  private render() {
-    this.shadowRoot!.innerHTML = `
-      <style>
-        /* Component styles */
-      </style>
-      <div>
-        <!-- Component template -->
-      </div>
-    `;
-  }
-}
-
-// Register the component
-if (!customElements.get('my-component')) {
-  customElements.define('my-component', MyComponent);
-}
-```
-
-2. Export the component in `src/index.ts`:
-
-```typescript
-export { MyComponent } from './components/my-component/my-component.component';
-import './components/my-component/my-component.component';
-```
-
-## 🚀 Publishing to GitHub Packages
-
-### Automatic Publishing
-
-The project is configured to automatically publish to GitHub Packages when you create a new release:
-
-1. Update the version in `package.json`:
-```bash
-npm version patch  # or minor, major
-```
-
-2. Push the tag to GitHub:
-```bash
-git push origin --tags
-```
-
-3. The GitHub Action will automatically build and publish the package.
-
-### Manual Publishing
-
-You can also publish manually:
-
-1. Build the project:
-```bash
-npm run build
-```
-
-2. Make sure you're authenticated with GitHub Packages:
-```bash
-npm login --scope=@colmkenna --registry=https://npm.pkg.github.com
-```
-
-3. Publish:
-```bash
-npm publish
-```
-
-## 📖 Using the Package
-
-After installing, you can use the components in your HTML:
-
-```html
-<!DOCTYPE html>
-<html>
-<head>
-    <script type="module">
-      import '@colmkenna/ck-webcomponents/ck-tabs';
-    </script>
-</head>
-<body>
-    <hello-world name="GitHub Packages"></ck-tabs>
-</body>
-</html>
-```
-
-## 📄 License
-
-MIT License - see LICENSE file for details.
-
-## 🤝 Contributing
-
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Add tests if applicable
-5. Submit a pull request
-
-## 📞 Support
-
-For questions and support, please open an issue on GitHub.
